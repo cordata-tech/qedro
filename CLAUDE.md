@@ -22,6 +22,15 @@ architecture is agreed, so it lives in the working copy and not in the history. 
 goes for `docs/architecture.pdf`; rebuild it with `python tools/architecture_pdf.py`
 whenever the markdown changes (needs `mmdc`, `pandoc` and `typst`).
 
+**Every issue has a milestone and is on the board, from the moment it is filed.** The
+milestones are the product plan, each with its *When* in its description, and the
+organisation's *Qedro* project holds the issues of this repository, qedro-platform and
+qedro-lab together. Filing an issue in any of the three is one step with
+`--milestone <title>` and `gh project item-add 4 --owner cordata-tech --url <issue>`;
+an issue that fits no milestone is a question for the maintainer, never one left
+without. Check with `gh issue list --search "is:open no:milestone"` in each repository.
+On 2026-11-28 five issues filed that day had neither, and the board had stopped at #27.
+
 Both were transferred from `cordata-tech/platform` on 2026-08-21, so their comment
 history refers to them as `#25` and `#27` and to Qedro as *Atrium* and briefly
 *Aktario*. Three closed issues stay in `platform` because they span more than this
