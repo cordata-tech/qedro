@@ -42,7 +42,7 @@ Tracked in [#5](https://github.com/cordata-tech/qedro/issues/5).
 ## Documents read, other than events
 
 Not every input is lineage. These are the documents a run can be handed, and each is
-read for a different reason — which matters, because two of them are assertions and
+read for a different reason — which matters, because most of them are assertions and
 the page would be misleading if it listed them beside evidence without saying so.
 
 | | State | Notes |
@@ -50,6 +50,7 @@ the page would be misleading if it listed them beside evidence without saying so
 | `qedro.yaml` — controller, domains, mapping rules | **works** | `tests/test_config.py`. YAML, JSON or TOML. The `jobs:` rules are a **fallback**, labelled as asserted wherever a value comes from them |
 | A vocabulary document | **works** | `tests/test_vocabulary.py`. Replaces the shipped GDPR baseline wholesale rather than merging with it |
 | A declared-activities document, `--activities` | **works** | `tests/test_ropa.py::TestDeclaredActivities` and `tests/test_deployer.py::TestDeclaredUseCases`. Processing that emits no lineage, **merged into the record** and marked declared; any declared entry withholds the mark (#6) |
+| A catalog's tag export, `--tags` | **works** | `tests/test_tag_export.py`. JSON lines in the shape of `information_schema.table_tags` and `column_tags`, a file or a directory as Spark writes one. Classifies a dataset **only for a key no event tagged it with**, labelled as from the export wherever it prints, and withholds the mark as a mapping does (#71). See *Classification vocabularies* below |
 | A register, as a side of `qedro diff` | **works** | `tests/test_register.py`. The declared-activities shape plus `job` and `owner`, **never merged into a record** — it is an outside claim being checked against one (#24) |
 | A record this tool wrote, as a side of `qedro diff` | **works** | `tests/test_compare.py::TestTheReaderMatchesTheWriter`. The JSON output of an earlier run, identified by its `qedro` block; schema 0 is a document from 0.1 to 0.3 and is read with the difference stated (#14) |
 | A spreadsheet register | **candidate** | The trigger is written down rather than left to feel: the first register somebody actually has that is a CSV. What its columns mean is a different question from the one `register.py` answers |
@@ -65,7 +66,7 @@ the output.
 | dbt | **works** — openlineage-dbt 1.53.0, `tests/fixtures/dbt-1.53`, read in `tests/test_ropa.py::TestOrchestrationParents` | no | not in the captured `dbt-ol run`, which ran no tests | not in the capture |
 | Airflow | **works** — provider 2.20.1 on Airflow 3.3.1, `tests/fixtures/airflow-3.3.1`, read in `tests/test_ropa.py::TestOrchestrationParents`; and provider 2.21.0 on Airflow 3.4.0 under the scheduler, with dbt-ol run from a task as its child, `tests/fixtures/qedro-lab-airflow-3.4`, captured in [qedro-lab](https://github.com/cordata-tech/qedro-lab) and read in the same class. Capture under the scheduler: `airflow dags test` emits no `START` for the DAG run and files one task's hook-level SQL lineage under the next | no | not in the capture; a Great Expectations operator would send it | not in the capture: the provider sent `sourceCode`, the bash command itself |
 | Spark | **works** — openlineage-spark 1.53.0 on Spark 4.2.0, `tests/fixtures/spark-4.2.0`, read in `tests/test_ropa.py::TestOrchestrationParents` | no | not in the capture | not in the capture |
-| Spark on Databricks | **works** — openlineage-spark 1.55.0 on Databricks Runtime 15.4 LTS, classic compute, `tests/fixtures/databricks-15.4`, read through every projection in `tests/test_dataset_names.py::TestTheDatabricksCapture`. Unity Catalog tables are named by their `symlinks` identifier (#67). Commands such as setting the catalog are jobs with no datasets, named on the scope's `no datasets` line and withholding the mark until a rule in the mapping file says what they are (#70). Two `RUNNING` events in one millisecond are two events, so the capture reads clean (#69). Serverless compute cannot install the listener | no | not in the capture | not in the capture; the Databricks job and notebook are in the `environment-properties` run facet |
+| Spark on Databricks | **works** — openlineage-spark 1.55.0 on Databricks Runtime 15.4 LTS, classic compute, `tests/fixtures/databricks-15.4`, read through every projection in `tests/test_dataset_names.py::TestTheDatabricksCapture`. Unity Catalog tables are named by their `symlinks` identifier (#67). Commands such as setting the catalog are jobs with no datasets, named on the scope's `no datasets` line and withholding the mark until a rule in the mapping file says what they are (#70). Two `RUNNING` events in one millisecond are two events, so the capture reads clean (#69). Unity Catalog's tags are not in the events; exported from `information_schema`, `tests/fixtures/databricks-15.4-tags`, `--tags` classifies the tables from them (#71). Serverless compute cannot install the listener | no | not in the capture | not in the capture; the Databricks job and notebook are in the `environment-properties` run facet |
 | Flink | **works** — Flink 1.20.5 with `openlineage-flink` 1.53.0, `tests/fixtures/flink-1.20.5`, read in `tests/test_ropa.py::TestOrchestrationParents` | no | not in the capture | not in the capture |
 | Dagster, Trino | **candidate** | no | — | — |
 | `pipeline-runtime` | **works** — pipeline-runtime 0.2.13 sending through `OPENLINEAGE_CONFIG` from an Airflow task and naming it as parent, `tests/fixtures/qedro-lab-airflow-3.4`; pipeline-runtime 0.2.4, `tests/fixtures/pipeline-runtime-0.2.4`, read in `tests/test_cli.py::test_clean_read_earns_the_tombstone`; 0.2.10, which adds `OVERWRITE` on replaced outputs, in `tests/fixtures/pipeline-runtime-0.2.10` (#38) | **works** — on every job, including the `.validate` jobs since 0.2.4; `tests/test_ropa.py::test_the_processing_facet_is_read_from_the_pipeline_runtime_capture` | **works** — `tests/test_quality.py::test_assertions_are_read_from_the_pipeline_runtime_capture` | no |
@@ -128,6 +129,13 @@ catalog adapter has not appeared yet. The interface is extracted at the **second
 adapter, not the first: one member is not a set, and a shape fitted to whichever
 catalog arrives first is how *source-neutral* quietly becomes *LakeFormation-shaped*.
 
+**Unity Catalog met the trigger in #71**: openlineage-spark on Databricks sends no
+tags, and the catalog returns them from `information_schema`. The first adapter is
+therefore an export rather than a connection — a file in the shape of those views,
+which qedro reads and never asks for — and it is matched to datasets by the table's
+full name, so nothing in it knows which catalog wrote the export. It is not yet an
+interface: the second catalog decides what the two have in common.
+
 **A catalog value is an assertion, not evidence, and the record has to say so.** A
 catalog answers *what is the policy on this dataset right now*; an Art. 30 record
 answers *what happened, and can I prove it*. A classification read today is not
@@ -139,6 +147,7 @@ this row exists to prevent.
 | | State |
 |---|---|
 | A loaded vocabulary document (YAML / JSON / TOML) | **works** — `src/qedro/vocabularies/dsgvo.yaml`, `tests/test_vocabulary.py`. The shipped document carries `purpose`, `legal_basis`, and, for v0.3, `data_category`, `special_category` (closed on the Art. 9(1) list), `subject_type`, `residency` and `retention` |
+| Unity Catalog tags, from an export of `information_schema.table_tags` and `column_tags` | **works** — `tests/test_tag_export.py`, against the tags exported beside the capture on Databricks Runtime 15.4, `tests/fixtures/databricks-15.4-tags`. A tag export classifies a dataset whose full name, `catalog.schema.table`, ends its key — where a `symlinks` table identifier puts it — and a table no dataset matches is named on the scope's `tag export` line and attached to nothing. Read as what the catalog held when exported: below an emitted facet, labelled `(tag export)`, and a reason to withhold the mark (#71) |
 | LakeFormation LF-tags | **candidate** — most likely to arrive through [`cordata-catalog-mcp`](https://github.com/cordata-tech/catalog-mcp), which is LF-tag-native by design. That binding is correct there and must not reach this side |
 | GCP Data Catalog policy tags | **candidate** |
 | Purview classifications | **candidate** |

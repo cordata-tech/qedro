@@ -201,6 +201,21 @@ def classification(
     if c.writes:
         sides.append(f"{_names(c.writes)}, which {'it' if c.reads else job} writes")
     on = ", and on ".join(sides)
+    if c.source:
+        # A catalog's tag export, not an event (#71): said as what it is.
+        tail = (
+            f" `{c.value}` is not a {label} the `{vocabulary}` vocabulary defines."
+            if c.unrecognised
+            else ""
+        )
+        return Explanation(
+            f"The tag export {c.source} gives `{c.key}: {c.value}` for {on}. No event in the "
+            f"window tagged {'it' if len({*c.reads, *c.writes}) == 1 else 'them'} with "
+            f"`{c.key}`; the export says what the catalog held when it "
+            f"was exported, not what a run carried.{tail}",
+            references.answers(c.key),
+            tuple(Link("dataset", d) for d in (*c.reads, *c.writes)),
+        )
     if c.declared_by:
         whose = (
             f" It came in events from {_names(c.declared_by)}; none of {job}'s own events "

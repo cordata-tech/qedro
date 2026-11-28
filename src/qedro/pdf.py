@@ -958,9 +958,15 @@ def _activity_rows(activity: Any) -> list[_Row]:
             rows.append(_Row(label, "—", "nothing reported", item=item))
             continue
         by = sorted({j for c in found for j in c.declared_by})
-        source = SOURCE.get(str(found[0].provenance), str(found[0].provenance))
+        # Each provenance among the values, so a facet's and an export's can share a row.
+        source = ", ".join(
+            dict.fromkeys(SOURCE.get(str(c.provenance), str(c.provenance)) for c in found)
+        )
         if by:
             source += f", declared by {', '.join(by)}"
+        exports = sorted({c.source for c in found if c.source})
+        if exports:
+            source += f", from {', '.join(exports)}"
         flagged = [c.value for c in found if c.unrecognised]
         if flagged:
             source += f" — {', '.join(flagged)} not in the vocabulary"

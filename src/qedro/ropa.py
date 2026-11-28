@@ -41,6 +41,7 @@ from .references import References
 from .signoff import Standing
 from .sources import ReadReport, read_facts
 from .stack import Stack
+from .tagexport import ExportedTag, TagExport
 from .vocabulary import Vocabulary
 
 if TYPE_CHECKING:  # declared.py builds on Provenance and Sourced from here
@@ -98,12 +99,16 @@ class Provenance(StrEnum):
 
     ``FACET`` is the pipeline saying what it does, in the same event that proves
     it ran. ``MAPPING`` is a human saying what a pipeline does, in a file that
-    nothing verifies. ``DECLARED`` is a human saying what processing with no
-    lineage at all does — weaker than a mapping, because a mapped job at least
-    emitted events proving it ran. ``ABSENT`` is nobody having said.
+    nothing verifies. ``CATALOG`` is a catalog's tag on a dataset, read from an
+    export of it (#71): what the catalog held when the export was made, not what
+    a run carried. Only a classification has it. ``DECLARED`` is a human saying
+    what processing with no lineage at all does — weaker than a mapping, because
+    a mapped job at least emitted events proving it ran. ``ABSENT`` is nobody
+    having said.
     """
 
     FACET = "facet"
+    CATALOG = "catalog"
     MAPPING = "mapping"
     DECLARED = "declared"
     ABSENT = "absent"
@@ -164,6 +169,9 @@ class Classification:
     #: the record because another job tagged the dataset reads as exactly that
     #: (#32).
     declared_by: tuple[str, ...] = ()
+    #: The tag export the value was read from, when its provenance is
+    #: ``CATALOG``; empty otherwise (#71).
+    source: str = ""
 
     @property
     def item(self) -> str:
@@ -259,6 +267,39 @@ class LeftOut:
 
 
 @dataclass(frozen=True)
+class ExportScope:
+    """What a run read from a tag export, for the scope statement (#71)."""
+
+    origin: str
+    tags: int
+    tables: int
+    #: Tables the export names that no dataset in the events is: their tags are
+    #: attached to nothing, and named so that a misspelt export is visible.
+    unmatched: tuple[str, ...] = ()
+    no_value: int = 0
+
+    def line(self) -> str:
+        out = (
+            f"{self.origin}: {self.tags} {words.plural(self.tags, 'tag', 'tags')} on "
+            f"{self.tables} {words.plural(self.tables, 'table', 'tables')}, read as what the "
+            "catalog held when it was exported, not as evidence from a run"
+        )
+        if self.unmatched:
+            n = len(self.unmatched)
+            out += (
+                f"; {n} {words.plural(n, 'table names', 'tables name')} no dataset in the "
+                f"events, so {words.plural(n, 'its tags are', 'their tags are')} attached to "
+                f"nothing: {', '.join(self.unmatched)}"
+            )
+        if self.no_value:
+            out += (
+                f"; {self.no_value} {words.plural(self.no_value, 'tag has', 'tags have')} "
+                "no value and cannot be matched to a term"
+            )
+        return out
+
+
+@dataclass(frozen=True)
 class Scope(scope.Scope):
     """What the Art. 30 run looked at.
 
@@ -299,6 +340,9 @@ class Scope(scope.Scope):
     #: carry no processing facet or rule saying what they are — `_no_datasets`.
     #: Named rather than listed, and the mark is withheld until a rule says (#70).
     no_datasets: tuple[str, ...] = ()
+    #: The tag export `--tags` named, and what of it found no dataset (#71).
+    #: `None` when no export was given, so the line is not printed.
+    tag_export: ExportScope | None = None
     #: Jobs a mapping rule left out as processing no personal data, with the
     #: rule's reason. Listed, as `parents` are, so the omission is visible (#65).
     left_out: tuple[LeftOut, ...] = ()
@@ -418,6 +462,8 @@ class Scope(scope.Scope):
                     ),
                 )
             )
+        if self.tag_export is not None:
+            out.append(("tag export", self.tag_export.line()))
         if self.declared:
             out.append(
                 (
@@ -511,10 +557,13 @@ def build(
     until: datetime | None = None,
     declared: Sequence[Declared] = (),
     references: References | None = None,
+    tags: TagExport | None = None,
 ) -> Record:
     """Project events into an Art. 30 record, with any declared activities beside it.
 
     *references* says what each field answers; the GDPR's ship as the default.
+    *tags* is a catalog's tag export, which classifies a dataset where no event
+    did, as an assertion (#71).
     """
     grouped: dict[str, list[Event]] = {}
     for event in events:
@@ -523,6 +572,7 @@ def build(
     parents = _parents(grouped)
     no_datasets = _no_datasets(grouped, config, parents)
     tagged = _tags_in_view(events)
+    exported = _exported(grouped, tags)
     labels = stack_module.labels(config.platforms)
     kinds = stack_module.kinds(config.platform_kinds)
     every_job = [
@@ -531,6 +581,8 @@ def build(
             config=config,
             vocabulary=vocabulary,
             tagged=tagged,
+            exported=exported,
+            export_origin=tags.origin if tags else "",
             stack=stack_module.of_job(job_events, labels, kinds),
         )
         for key, job_events in sorted(grouped.items())
@@ -563,6 +615,7 @@ def build(
         # Counted and timed with the parents above, and named apart from them.
         parents=parents,
         no_datasets=no_datasets,
+        tag_export=_export_scope(grouped, tags),
         left_out=left_out,
         # Left-out jobs included: their domain produced lineage, whatever the
         # record lists.
@@ -595,6 +648,8 @@ def _activity(
     config: Config,
     vocabulary: Vocabulary,
     tagged: Mapping[str, Mapping[tuple[str, str], frozenset[str]]] | None = None,
+    exported: Mapping[str, tuple[ExportedTag, ...]] | None = None,
+    export_origin: str = "",
     stack: Stack | None = None,
 ) -> Activity:
     first = events[0]
@@ -614,7 +669,12 @@ def _activity(
     outputs = {d.key for e in events for d in e.outputs}
 
     classification, unclassified = _classification(
-        events, vocabulary, tagged=tagged or {}, job=first.job.key
+        events,
+        vocabulary,
+        tagged=tagged or {},
+        job=first.job.key,
+        exported=exported or {},
+        export_origin=export_origin,
     )
 
     return Activity(
@@ -637,6 +697,31 @@ def _activity(
         stack=stack or Stack(),
         rule=rule,
         mapping=config.origin,
+    )
+
+
+def _exported(
+    grouped: Mapping[str, Sequence[Event]], tags: TagExport | None
+) -> dict[str, tuple[ExportedTag, ...]]:
+    """The export's tags for each dataset in the events that it names (#71)."""
+    if tags is None:
+        return {}
+    keys = {d.key for evs in grouped.values() for e in evs for d in (*e.inputs, *e.outputs)}
+    return {key: found for key in sorted(keys) if (found := tags.on(key))}
+
+
+def _export_scope(
+    grouped: Mapping[str, Sequence[Event]], tags: TagExport | None
+) -> ExportScope | None:
+    if tags is None:
+        return None
+    keys = {d.key for evs in grouped.values() for e in evs for d in (*e.inputs, *e.outputs)}
+    return ExportScope(
+        origin=tags.origin,
+        tags=len(tags.tags),
+        tables=len(tags.tables),
+        unmatched=tags.unmatched(keys),
+        no_value=tags.no_value,
     )
 
 
@@ -663,6 +748,8 @@ def _classification(
     *,
     tagged: Mapping[str, Mapping[tuple[str, str], frozenset[str]]],
     job: str,
+    exported: Mapping[str, tuple[ExportedTag, ...]] | None = None,
+    export_origin: str = "",
 ) -> tuple[tuple[Classification, ...], tuple[str, ...]]:
     """What the datasets an activity touched say about the data, from the facet.
 
@@ -687,6 +774,11 @@ def _classification(
     from its output would invent evidence nobody produced. See
     cordata-tech/pipeline-runtime#3. Only tags some event put on the dataset
     itself are used.
+
+    **A tag export answers only what no event did** (#71). For each dataset, a
+    key some event tagged it with is the event's to answer; the export's tags
+    for every other key arrive as ``CATALOG``, apart from the facet's, naming
+    the export they came from.
     """
     found: dict[tuple[str, str], dict[str, set[str]]] = {}
     own: set[tuple[str, str]] = set()
@@ -723,6 +815,19 @@ def _classification(
                 entry[side].add(key)
             declared_by.setdefault(kv, set()).update(others)
 
+    # What a catalog's tag export says about the same datasets, for the keys no
+    # event tagged them with.
+    from_export: dict[tuple[str, str], dict[str, set[str]]] = {}
+    for key, sides_here in sides_of.items():
+        said = {k for k, _ in own_on[key]}
+        for tag in (exported or {}).get(key, ()):
+            if tag.key not in ART30_TAG_KEYS or tag.key in said:
+                continue
+            own_on[key].add((tag.key, tag.value))
+            entry = from_export.setdefault((tag.key, tag.value), {"reads": set(), "writes": set()})
+            for side in sides_here:
+                entry[side].add(key)
+
     classification = tuple(
         Classification(
             key=key,
@@ -736,6 +841,17 @@ def _classification(
             declared_by=() if (key, value) in own else tuple(sorted(declared_by[(key, value)])),
         )
         for (key, value), sides in sorted(found.items())
+    ) + tuple(
+        Classification(
+            key=key,
+            value=value,
+            provenance=Provenance.CATALOG,
+            unrecognised=vocabulary.unrecognised(key, value),
+            reads=tuple(sorted(sides["reads"])),
+            writes=tuple(sorted(sides["writes"])),
+            source=export_origin,
+        )
+        for (key, value), sides in sorted(from_export.items())
     )
     unclassified = tuple(sorted(key for key, tags in own_on.items() if not tags))
     return classification, unclassified
@@ -1066,6 +1182,24 @@ def _completeness(
             f"{words.plural(n, 'relies', 'rely')} on the mapping file rather than on an emitted "
             f"facet, so {words.plural(n, 'that entry is', 'those entries are')} asserted rather "
             "than proven"
+        )
+
+    from_export = sorted(
+        {
+            d
+            for a in activities
+            for c in a.classification
+            if c.provenance is Provenance.CATALOG
+            for d in (*c.reads, *c.writes)
+        }
+    )
+    if from_export and scope.tag_export is not None:
+        n = len(from_export)
+        completeness = completeness.degraded(
+            f"{n} {words.plural(n, 'dataset is', 'datasets are')} classified from the tag "
+            f"export {scope.tag_export.origin} rather than by an emitted facet, so "
+            f"{words.plural(n, 'that classification is', 'those classifications are')} "
+            f"asserted rather than proven: {', '.join(from_export)}"
         )
 
     silent_fields = [a for a in activities if not a.purpose or not a.legal_basis]

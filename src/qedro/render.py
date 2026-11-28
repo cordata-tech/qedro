@@ -55,6 +55,7 @@ SCHEMA = 1
 #: look like it was arguing with itself.
 BADGE = {
     "facet": "",
+    "catalog": " (tag export)",
     "mapping": " (mapping)",
     "declared": " (declared)",
     "absent": "",
@@ -181,6 +182,10 @@ def _declared_by(classification) -> str:
     another job's event produced, and a reader checking the activity should be
     able to tell that from one its own run reported (#32).
     """
+    if classification.source:
+        # Read from a catalog's tag export rather than any event (#71). The
+        # scope's `tag export` line names the file, once.
+        return " (tag export)"
     if not classification.declared_by:
         return ""
     return f" (declared by {', '.join(classification.declared_by)})"
@@ -536,6 +541,19 @@ def _(record: Record, *, indent: int = 2) -> str:
             # Jobs that read and wrote nothing, named rather than listed (#70). In the
             # scope, beside the covered fields, as `parents` and `left_out` are.
             "no_datasets": list(record.scope.no_datasets),
+            # The tag export `--tags` named and what of it found no dataset (#71),
+            # or null when none was given.
+            "tag_export": (
+                None
+                if record.scope.tag_export is None
+                else {
+                    "source": record.scope.tag_export.origin,
+                    "tags": record.scope.tag_export.tags,
+                    "tables": record.scope.tag_export.tables,
+                    "unmatched": list(record.scope.tag_export.unmatched),
+                    "no_value": record.scope.tag_export.no_value,
+                }
+            ),
             # Jobs a rule left out as processing no personal data, with its reason
             # and anything on their datasets that contradicts it (#65). In the
             # scope, beside the fields a sign-off covers: a left-out job is
@@ -769,6 +787,8 @@ def _activity_json(activity: Activity) -> dict[str, object]:
                 # Empty when this activity's own events carried the value;
                 # otherwise the jobs whose events tagged the dataset (#32).
                 "declared_by": list(c.declared_by),
+                # The tag export a `catalog` value was read from (#71), else null.
+                "source": c.source or None,
             }
             for c in activity.classification
         ],
@@ -1796,6 +1816,7 @@ def _words_for(value) -> str:
 #: the register's fault. See cordata-tech/qedro#24.
 DISAGREEMENT = {
     "facet": "the register contradicts the evidence",
+    "catalog": "two assertions disagree — the record's side is a catalog's tag export",
     "mapping": "two assertions disagree — neither side is evidence",
     "declared": "two assertions disagree — both are hand-maintained",
     "absent": "the register claims something the record cannot see",

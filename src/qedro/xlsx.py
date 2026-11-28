@@ -84,6 +84,7 @@ WRAPPED = {
 #: How a provenance reads to somebody who did not write this tool.
 SOURCE = {
     "facet": "emitted facet",
+    "catalog": "tag export",
     "mapping": "mapping file",
     "declared": "declared, no lineage",
     "absent": "not declared",
@@ -281,7 +282,14 @@ def _classification(activity: Activity) -> tuple[Any, ...]:
         # A value only another job's event declared names that job (#32).
         cells.append(
             "\n".join(
-                c.value + (f" (declared by {', '.join(c.declared_by)})" if c.declared_by else "")
+                c.value
+                + (
+                    " (tag export)"
+                    if c.source
+                    else f" (declared by {', '.join(c.declared_by)})"
+                    if c.declared_by
+                    else ""
+                )
                 for c in values
             )
             if values

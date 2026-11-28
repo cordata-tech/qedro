@@ -1,0 +1,12 @@
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"transactions_scored","tag_name":"data_category","tag_value":"behavioural"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"transactions_scored","tag_name":"subject_type","tag_value":"customer"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"transactions_scored","tag_name":"residency","tag_value":"eu"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"transactions_scored","tag_name":"retention","tag_value":"7y"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"scores_checked","tag_name":"data_category","tag_value":"behavioural"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"scores_checked","tag_name":"subject_type","tag_value":"customer"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"scores_checked","tag_name":"residency","tag_value":"eu"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_curated","table_name":"scores_checked","tag_name":"retention","tag_value":"1y"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_raw","table_name":"transactions","tag_name":"data_category","tag_value":"financial"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_raw","table_name":"transactions","tag_name":"subject_type","tag_value":"customer"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_raw","table_name":"transactions","tag_name":"residency","tag_value":"eu"}
+{"catalog_name":"qedro_ws","schema_name":"fraud_raw","table_name":"transactions","tag_name":"retention","tag_value":"7y"}

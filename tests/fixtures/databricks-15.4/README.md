@@ -50,4 +50,6 @@ and `spark.openlineage.parentJobNamespace` to `databricks`, which renames its jo
   twice (#58) took each pair for two versions of one event and read the capture as not
   clean; a run may send any number of `RUNNING` events, so now it reads clean.
 - **Not carried:** `sourceCodeLocation`, so no commit; `processing`; and Unity Catalog's
-  tags, which the notebooks set and which only `information_schema` returns.
+  tags, which the notebooks set and which only `information_schema` returns. The
+  capture's export of those views is beside this directory, in
+  `tests/fixtures/databricks-15.4-tags`, and `--tags` reads it (#71).

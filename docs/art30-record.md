@@ -189,6 +189,31 @@ that is always withheld says nothing.
 since `1-0-0` and both clients generate it. `pipeline-runtime` emits it from the LF-tags
 it resolves, and anything else that can attach a dataset facet can too.
 
+Where the classification lives in a catalog instead, an export of the catalog's tags can
+be passed with `--tags`. Unity Catalog returns its tags from
+`information_schema.table_tags` and `column_tags`, which a team exports as JSON lines
+with Databricks' own tools; `--tags` takes the file, or the directory Spark writes, and
+may be repeated. A tag reaches a dataset whose key ends in the table's full name,
+`catalog.schema.table`, which is where a `symlinks` table identifier puts it:
+
+```console
+$ qedro ropa tests/fixtures/databricks-15.4 --tags tests/fixtures/databricks-15.4-tags
+    categories    financial (tag export), identification (tag export)
+    subjects      customer (tag export)
+    ...
+    tag export    tests/fixtures/databricks-15.4-tags: 13 tags on 3 tables, read as what
+                  the catalog held when it was exported, not as evidence from a run
+```
+
+An export says what the catalog held when it was made, not what a run carried, so its
+values are labelled `(tag export)` wherever they print, sit below an emitted facet, and
+withhold the mark with a reason naming the datasets they classify, as a purpose from
+the mapping file does. A key an event tagged a dataset with is the event's to answer,
+and the export's value for it is not used. A table the export names and no event does
+is listed on the `tag export` line rather than attached to anything, so a misspelt
+export is visible. A tag on a column classifies its table, and the column's name stays
+out of the record. The reasoning is on [#71](https://github.com/cordata-tech/qedro/issues/71).
+
 ## What only a person can say
 
 Two of the seven Art. 30(1) items are not in any event and never will be: (d) the

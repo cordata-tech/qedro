@@ -18,6 +18,7 @@ import os
 import shlex
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from . import (
     ropa,
     signoff,
     staleness,
+    tagexport,
     vocabulary,
     words,
 )
@@ -166,6 +168,7 @@ def _ropa(
     activities_path: str | None = None,
     signoff_path: str | None = None,
     explain_values: bool = False,
+    tags_paths: Sequence[str] = (),
 ) -> int:
     fmt = _format(fmt, out)
     settings = config_module.load(config_module.find(config_path))
@@ -175,6 +178,7 @@ def _ropa(
     # Read before the events too: a typo in a document that asserts a lawful
     # basis should fail in the first millisecond, not after a long read.
     declared_uses = declared.load(activities_path, vocabulary=words) if activities_path else ()
+    exported = tagexport.load(tags_paths)
 
     events, report = read(source, since=since, until=until)
     record = ropa.build(
@@ -186,6 +190,7 @@ def _ropa(
         until=until,
         declared=declared_uses,
         references=references_module.load(settings.references or None),
+        tags=exported,
     )
 
     if not record.activities and not report.clean:
@@ -560,6 +565,7 @@ def _currency(
     config_path: str | None = None,
     vocabulary_path: str | None = None,
     activities_path: str | None = None,
+    tags_paths: Sequence[str] = (),
     since: datetime | None = None,
     until: datetime | None = None,
     regenerate_as: str | None = None,
@@ -631,6 +637,7 @@ def _currency(
             settings = config_module.load(config_module.find(config_path))
             terms = vocabulary.load(vocabulary_path or settings.vocabulary or None)
             uses = declared.load(activities_path, vocabulary=terms) if activities_path else ()
+            exported = tagexport.load(tags_paths)
             events, report = read(source, since=since, until=until)
             # An empty or unreadable source is not a platform where every job
             # stopped: compared with it, every activity would read as stale.
@@ -648,6 +655,7 @@ def _currency(
                 until=until,
                 declared=uses,
                 references=references_module.load(settings.references or None),
+                tags=exported,
             )
             fresh_text = render.FORMATS["json"](record)
             fresh = json.loads(fresh_text)
@@ -936,6 +944,15 @@ def main(argv: list[str] | None = None) -> int:
         "Marked as declared in the output, and never counted as evidence",
     )
     ropa_cmd.add_argument(
+        "--tags",
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="a catalog's tag export, as JSON lines in the shape of information_schema's "
+        "table_tags and column_tags; a file or a directory, and may be repeated. Classifies "
+        "a dataset where no event did, marked as from the export and never counted as evidence",
+    )
+    ropa_cmd.add_argument(
         "--explain",
         action="store_true",
         help="add where each value came from, in a sentence, and the requirement it answers "
@@ -1175,6 +1192,13 @@ def main(argv: list[str] | None = None) -> int:
         "--activities", metavar="PATH", help="declared activities for the fresh run"
     )
     status_cmd.add_argument(
+        "--tags",
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="a catalog's tag export for the fresh run, as for qedro ropa",
+    )
+    status_cmd.add_argument(
         "--regenerate",
         action="store_true",
         help="with --against: write the fresh record beside each signed one that has a stale "
@@ -1266,6 +1290,7 @@ def main(argv: list[str] | None = None) -> int:
                     config_path=args.config,
                     vocabulary_path=args.vocabulary,
                     activities_path=args.activities,
+                    tags_paths=args.tags,
                     since=args.since,
                     until=args.until,
                     regenerate_as=args.by.strip() if args.regenerate else None,
@@ -1289,6 +1314,7 @@ def main(argv: list[str] | None = None) -> int:
                 out=args.out,
                 view=args.view,
                 activities_path=args.activities,
+                tags_paths=args.tags,
                 signoff_path=args.signoff,
                 explain_values=args.explain,
             )

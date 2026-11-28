@@ -8,6 +8,24 @@ before `1.0`.
 
 ## Unreleased
 
+- **A catalog's tag export classifies datasets the events left unclassified:** `qedro
+  ropa --tags <path>`, and the same flag on `qedro status --against` for the fresh run
+  (#71). openlineage-spark on Databricks sends no tags, though Unity Catalog holds them
+  and returns them from `information_schema.table_tags` and `column_tags`. `--tags`
+  reads those views exported as JSON lines, as a file or the directory Spark writes, and
+  may be repeated. A tag reaches the dataset whose key ends in the table's full name, so
+  a Unity Catalog table named by its `symlinks` identifier is found. The export only
+  answers a key no event tagged the dataset with; its values print as `(tag export)` in
+  text, markdown and the workbook, as `provenance: "catalog"` with `source` in the
+  JSON, and name the export in the PDF and in `--explain`. The scope statement gains a
+  `tag export` line naming the file and any table that matched no dataset, and the
+  JSON a `scope.tag_export` object. **The mark is withheld** while any dataset is
+  classified from an export, with a reason naming them, because an export says what
+  the catalog held when it was made, not what a run carried. A row the export cannot
+  be read as stops the run with the file and line. Without `--tags` nothing changes
+  but two JSON fields, `scope.tag_export: null` and `source: null` on each
+  classification value.
+
 ## 0.34.0 — 2026-11-28
 
 - **A job that reads and writes no datasets is no longer listed as an activity.**
