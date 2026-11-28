@@ -809,6 +809,10 @@ def read(
     return count_once(events, report)
 
 
+#: Event types a run may send any number of, so two at one time are two events.
+REPEATABLE = frozenset({"RUNNING", "OTHER"})
+
+
 def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], ReadReport]:
     """Keep one of each identical record, and count what was set aside.
 
@@ -818,6 +822,11 @@ def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], Re
     Two records with the same job, run, event type and time but different content
     are not copies; both are kept and counted in :attr:`ReadReport.conflicting`. The
     job is part of that key because a run id names a run of one job.
+
+    Only for the event types a run sends once each, START and the terminal ones: a
+    run sends as many RUNNING and OTHER events as it likes, each reporting a part of
+    it, and two can share a millisecond. openlineage-spark on Databricks sent two,
+    one from the Spark job starting and one from the SQL execution (#69).
     """
     versions: dict[tuple[str, str, str, datetime | None], list[Mapping[str, Any]]] = {}
     kept: list[Event] = []
@@ -827,7 +836,7 @@ def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], Re
         if any(raw == event.raw for raw in seen):
             report.duplicates += 1
             continue
-        if seen:
+        if seen and event.event_type not in REPEATABLE:
             report.conflicting += 1
         seen.append(event.raw)
         kept.append(event)

@@ -126,6 +126,9 @@ class TestTheDatabricksCapture:
 
         events, report = read_dir(Path("tests/fixtures/databricks-15.4"))
         assert (report.events, report.skipped_records) == (132, 0)
+        # Its first run's two RUNNING events per table, in one millisecond each,
+        # are two events and not two versions of one (#69).
+        assert report.clean, report.reasons()
         return events
 
     CONFIG = config.parse("controller: ACME GmbH\n")

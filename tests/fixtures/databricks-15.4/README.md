@@ -45,8 +45,8 @@ and `spark.openlineage.parentJobNamespace` to `databricks`, which renames its jo
   a volume.
 - **Two `RUNNING` events in the same millisecond, with different content:** in the first
   run, one from the Spark job starting, carrying `environment-properties`, and one from
-  the SQL execution, carrying the output. Qedro's check for an event stored twice (#58)
-  compares job, run, type and time, and reports these four pairs as two versions of one
-  event.
+  the SQL execution, carrying the output. Until #69 Qedro's check for an event stored
+  twice (#58) took each pair for two versions of one event and read the capture as not
+  clean; a run may send any number of `RUNNING` events, so now it reads clean.
 - **Not carried:** `sourceCodeLocation`, so no commit; `processing`; and Unity Catalog's
   tags, which the notebooks set and which only `information_schema` returns.

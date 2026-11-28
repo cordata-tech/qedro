@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+- **Two `RUNNING` events at the same instant are two events.** The check for an event
+  stored twice (#58) took two records with the same job, run, event type and time but
+  different content for two versions of one event, and withheld the mark. A run sends
+  one START and one terminal event, but any number of `RUNNING` and `OTHER` events, and
+  openlineage-spark on Databricks sent two in one millisecond, one from the Spark job
+  starting and one from the SQL execution (#69). For those two types both are now
+  kept as events and the read stays clean; an identical copy is still counted once, and
+  two differing START or COMPLETE records still withhold the mark.
 - **A dataset is named by its catalog table where the event gives one.** Where a dataset
   carries the standard `symlinks` facet with an identifier of type `TABLE`, its key is
   that table, such as `unity-catalog/main.sales.orders`, in every projection, and where

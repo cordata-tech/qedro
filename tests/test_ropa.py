@@ -1194,6 +1194,25 @@ class TestAnEventStoredTwice:
         assert not out.completeness.complete
         assert any("two versions of one event" in r for r in out.completeness.reasons)
 
+    def test_two_running_events_in_one_millisecond_are_two_events(self):
+        # A run sends as many RUNNING events as it likes, each reporting a part of
+        # it; openlineage-spark on Databricks sent two in one millisecond, one from
+        # the Spark job starting and one from the SQL execution with its output (#69).
+        from qedro.sources import count_once
+
+        started = event(facet=EVIDENCED, kind="RUNNING")
+        wrote = event(kind="RUNNING")
+        events, report = count_once([started, wrote], ReadReport())
+        assert (len(events), report.duplicates, report.conflicting) == (2, 0, 0)
+        assert report.clean
+
+    def test_an_identical_running_event_is_still_a_copy(self):
+        from qedro.sources import count_once
+
+        same = event(facet=EVIDENCED, kind="RUNNING")
+        events, report = count_once([same, same], ReadReport())
+        assert (len(events), report.duplicates, report.conflicting) == (1, 1, 0)
+
     def test_one_run_id_in_two_jobs_is_neither_a_copy_nor_a_conflict(self):
         # The test backend gives every event the run id "r"; a run id names a run of
         # one job, so the same id in another job is a different event.
