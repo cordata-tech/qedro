@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.34.0 — 2026-11-28
+
 - **A job that reads and writes no datasets is no longer listed as an activity.**
   openlineage-spark sends each command a notebook runs, such as `USE CATALOG` or
   `ALTER TABLE … SET TAGS`, as a job with no inputs and no outputs, and the record
