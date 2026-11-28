@@ -381,10 +381,11 @@ def resolve(events: Iterable[Event], wanted: str) -> list[str]:
     if by_name:
         return by_name
 
-    # Real emitters qualify the name: dbt writes `probe.main.orders_explicit`,
-    # so the table somebody types is the last dotted segment rather than the
-    # whole thing. Tried last, so a fully qualified name still wins outright.
-    return sorted(k for k in keys if k.rsplit("/", 1)[-1].rsplit(".", 1)[-1] == wanted)
+    # Real emitters qualify the name: dbt writes `probe.main.orders_explicit` and
+    # Unity Catalog `main.sales.orders`, so what somebody types is the end of it,
+    # `orders` or `sales.orders`, matched at a dot. Tried last, so a fully
+    # qualified name still wins outright.
+    return sorted(k for k in keys if k.rsplit("/", 1)[-1].endswith("." + wanted))
 
 
 def build(

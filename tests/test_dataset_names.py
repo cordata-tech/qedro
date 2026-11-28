@@ -101,8 +101,61 @@ class TestTypingADatasetsName:
         assert provenance.resolve(self.EVENTS, key) == [key]
         assert provenance.resolve(self.EVENTS, "transactions_scored") == [key]
 
+    def test_so_does_the_schema_and_table_a_person_types(self):
+        key = "unity-catalog/qedro_ws.fraud_curated.transactions_scored"
+        assert provenance.resolve(self.EVENTS, "fraud_curated.transactions_scored") == [key]
+        # At a dot only: the end of a word is not the end of a name.
+        assert provenance.resolve(self.EVENTS, "scored") == []
+
     def test_and_so_does_the_storage_path_the_platform_shows(self):
         stored = f"{BUCKET}/{TABLES}/01dc73ff"
         assert provenance.resolve(self.EVENTS, stored) == [
             "unity-catalog/qedro_ws.fraud_curated.transactions_scored"
         ]
+
+
+class TestTheDatabricksCapture:
+    """`tests/fixtures/databricks-15.4`: four runs of a Databricks job on Runtime 15.4
+    with openlineage-spark 1.55.0, every projection over it (#67)."""
+
+    @staticmethod
+    def events():
+        from pathlib import Path
+
+        from qedro.sources import read_dir
+
+        events, report = read_dir(Path("tests/fixtures/databricks-15.4"))
+        assert (report.events, report.skipped_records) == (132, 0)
+        return events
+
+    CONFIG = config.parse("controller: ACME GmbH\n")
+    TABLES = (
+        "unity-catalog/qedro_ws.fraud_curated.scores_checked",
+        "unity-catalog/qedro_ws.fraud_curated.transactions_scored",
+        "unity-catalog/qedro_ws.fraud_raw.device_events",
+        "unity-catalog/qedro_ws.fraud_raw.transactions",
+    )
+
+    def test_the_record_names_each_table_once_by_its_catalog_name(self):
+        record = build(self.events(), config=self.CONFIG, vocabulary=vocabulary.load())
+        written = sorted({d for a in record.activities for d in a.outputs})
+        assert written == list(self.TABLES)
+
+    def test_every_projection_reads_it_and_names_the_same_tables(self):
+        from qedro import erasure, quality, render
+
+        events = self.events()
+        # Resolved as `--dataset` resolves what a person types, then built.
+        [scores] = provenance.resolve(events, "fraud_curated.scores_checked")
+        [transactions] = provenance.resolve(events, "fraud_raw.transactions")
+        chain = provenance.build(events, dataset=scores, config=self.CONFIG)
+        assert [s.dataset for s in chain.steps] == [
+            self.TABLES[0], self.TABLES[1], self.TABLES[2], self.TABLES[3],
+        ]  # fmt: skip
+        erased = erasure.build(events, dataset=transactions, config=self.CONFIG)
+        assert erased.dataset == self.TABLES[3]
+        history = quality.build(events, config=self.CONFIG)
+        assert sorted(history.unchecked) == list(self.TABLES)
+        for record in (chain, erased, history):
+            for fmt in ("text", "json"):
+                assert "__unitystorage" not in render.FORMATS[fmt](record)

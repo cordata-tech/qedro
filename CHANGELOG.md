@@ -15,10 +15,15 @@ before `1.0`.
   names a Unity Catalog table by its storage path, a path ending in the table's UUID, so
   a record listed UUIDs, and a table created with `CREATE OR REPLACE TABLE … AS SELECT`
   appeared twice, under the staging location its first run writes and under its own.
-  `--dataset` finds a dataset by its table name or by the storage path. None of the
-  captures Qedro is tested against carries `symlinks`, and a record built from lineage
-  without it is unchanged; one built from lineage with it now names its datasets
-  differently, so a sign-off on it covers a different record and is reported as such.
+  `--dataset` finds a dataset by its table name, by its end after any dot, such as
+  `sales.orders`, or by the storage path. A record built from lineage without
+  `symlinks`, which is every capture Qedro was tested against before this one, is
+  unchanged; one built from lineage with it now names its datasets differently, so a
+  sign-off on it covers a different record and is reported as such.
+- **Spark on Databricks is tested against a real capture**: four runs of a Databricks
+  job on Runtime 15.4 with openlineage-spark 1.55.0, in `tests/fixtures/databricks-15.4`,
+  read through every projection. Its README says what the events carry and what was
+  replaced to identify nobody.
 
 ## 0.33.0 — 2026-11-27
 
