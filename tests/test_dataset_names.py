@@ -177,3 +177,67 @@ class TestTheDatabricksCapture:
         for record in (chain, erased, history):
             for fmt in ("text", "json"):
                 assert "__unitystorage" not in render.FORMATS[fmt](record)
+
+
+class TestTheLineageSystemTable:
+    """`tests/fixtures/databricks-15.4-lineage`: Databricks' own lineage of the same job,
+    `system.access.table_lineage`, names each table as the events do (#73).
+
+    The system table is Databricks' record of what read and wrote each table, kept
+    apart from OpenLineage. Read beside a record, a table it named differently would
+    read as a second dataset.
+    """
+
+    @staticmethod
+    def rows() -> list[dict]:
+        import json
+        from pathlib import Path
+
+        path = Path("tests/fixtures/databricks-15.4-lineage/table_lineage.json")
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    @staticmethod
+    def tables(rows) -> set[tuple[str, str]]:
+        """Each (full name, storage path or "") a row names as a table."""
+        out = set()
+        for row in rows:
+            for side in ("source", "target"):
+                if row.get(f"{side}_type") == "TABLE":
+                    out.add((row[f"{side}_table_full_name"], row.get(f"{side}_path") or ""))
+        return out
+
+    def test_every_table_it_names_is_a_dataset_by_its_symlinks_name(self):
+        keys = {d.key for e in TestTheDatabricksCapture.events() for d in (*e.inputs, *e.outputs)}
+        named = {f"unity-catalog/{full}" for full, _ in self.tables(self.rows())}
+        assert named == set(TestTheDatabricksCapture.TABLES)
+        assert named <= keys
+
+    def test_its_storage_path_is_the_location_of_that_same_dataset(self):
+        events = TestTheDatabricksCapture.events()
+        by_location = {d.location: d.key for e in events for d in (*e.inputs, *e.outputs)}
+        stored = [(full, path) for full, path in self.tables(self.rows()) if path]
+        assert len(stored) == 3
+        for full, path in stored:
+            assert by_location[path] == f"unity-catalog/{full}"
+
+    def test_its_job_is_the_job_the_events_name_in_environment_properties(self):
+        # The rows of the tables name the job in the capture by its Databricks job id.
+        # The other four are the export notebook reading the tag views into paths.
+        events = TestTheDatabricksCapture.events()
+        jobs = {
+            str(props.get("spark.databricks.job.id"))
+            for e in events
+            for props in [
+                (e.run.facets.get("environment-properties") or {}).get("environment-properties")
+                or {}
+            ]
+            if props.get("spark.databricks.job.id")
+        }
+        tables = [r for r in self.rows() if "TABLE" in (r.get("source_type"), r.get("target_type"))]
+        assert len(tables) == 5
+        assert {r["entity_id"] for r in tables} <= jobs
+        views = [r for r in self.rows() if r not in tables]
+        assert {r["source_table_full_name"] for r in views} == {
+            "qedro_ws.information_schema.column_tags",
+            "qedro_ws.information_schema.table_tags",
+        }

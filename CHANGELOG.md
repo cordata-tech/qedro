@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- **Databricks' lineage table names a table as the events do**, checked against a real
+  export: the rows of `system.access.table_lineage` for the Databricks capture name
+  each table by the three-part name the `symlinks` facet gives it and its storage by
+  the path qedro keeps as the dataset's location (#73). Nothing in qedro reads the
+  system table; the fixture, `tests/fixtures/databricks-15.4-lineage`, confirms that a
+  record and Databricks' own lineage refer to the same datasets.
+
 - **A catalog's tag export classifies datasets the events left unclassified:** `qedro
   ropa --tags <path>`, and the same flag on `qedro status --against` for the fresh run
   (#71). openlineage-spark on Databricks sends no tags, though Unity Catalog holds them
