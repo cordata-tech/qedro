@@ -6,6 +6,20 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- **A dataset is named by its catalog table where the event gives one.** Where a dataset
+  carries the standard `symlinks` facet with an identifier of type `TABLE`, its key is
+  that table, such as `unity-catalog/main.sales.orders`, in every projection, and where
+  it is stored stays its location (#67). OpenLineage's Spark integration on Databricks
+  names a Unity Catalog table by its storage path, a path ending in the table's UUID, so
+  a record listed UUIDs, and a table created with `CREATE OR REPLACE TABLE … AS SELECT`
+  appeared twice, under the staging location its first run writes and under its own.
+  `--dataset` finds a dataset by its table name or by the storage path. None of the
+  captures Qedro is tested against carries `symlinks`, and a record built from lineage
+  without it is unchanged; one built from lineage with it now names its datasets
+  differently, so a sign-off on it covers a different record and is reported as such.
+
 ## 0.33.0 — 2026-11-27
 
 - **The scope's `reported` line says residency where it counts residency.** It counted

@@ -371,6 +371,12 @@ def resolve(events: Iterable[Event], wanted: str) -> list[str]:
     if legacy:
         return legacy
 
+    # A dataset named by its catalog table (#67) is still found by where it is
+    # stored, which is the path a storage console or a bucket listing shows.
+    stored = sorted({d.key for d in datasets if d.location == wanted})
+    if stored:
+        return stored
+
     by_name = sorted(k for k in keys if k.rsplit("/", 1)[-1] == wanted)
     if by_name:
         return by_name

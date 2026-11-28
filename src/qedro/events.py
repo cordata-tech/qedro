@@ -85,11 +85,47 @@ class Dataset:
         - the bare namespace `file`, which the Airflow provider and the Spark
           integration emit instead of the spec's `file://{host}`, is written
           `file://`, the same namespace with an empty host.
+
+        Where the event names the dataset's catalog table, in the standard
+        `symlinks` facet, the key is that table and not where it is stored
+        (#67): OpenLineage's Spark integration on Databricks names a Unity
+        Catalog table by its storage path, `s3://<bucket>` and a path ending in
+        the table's UUID, and its own name only in `symlinks`. Keyed by storage,
+        the same table would also appear under the staging location a `CREATE OR
+        REPLACE` writes first. `location` keeps where it is stored.
         """
-        namespace = "file://" if self.namespace == "file" else self.namespace
-        if self.name.startswith("/"):
-            return f"{namespace}{self.name}"
-        return f"{namespace}/{self.name}"
+        table = self.table
+        return _joined(*table) if table else self.location
+
+    @property
+    def location(self) -> str:
+        """Where the dataset is stored, as the event named it."""
+        return _joined(self.namespace, self.name)
+
+    @property
+    def table(self) -> tuple[str, str] | None:
+        """The catalog table the `symlinks` facet names, as namespace and name.
+
+        The first identifier of type `TABLE`; one of another type, such as
+        `LOCATION`, says where the data sits rather than what it is called. A
+        facet that is not the shape the spec gives is passed over, not raised on.
+        """
+        identifiers = (self.facet("symlinks") or {}).get("identifiers")
+        if not isinstance(identifiers, list):
+            return None
+        for identifier in identifiers:
+            if not isinstance(identifier, Mapping):
+                continue
+            namespace, name = identifier.get("namespace"), identifier.get("name")
+            if (
+                str(identifier.get("type", "")).upper() == "TABLE"
+                and isinstance(namespace, str)
+                and namespace
+                and isinstance(name, str)
+                and name
+            ):
+                return namespace, name
+        return None
 
     @property
     def legacy_key(self) -> str:
@@ -197,6 +233,14 @@ class Event:
 
     def run_facet(self, name: str) -> Mapping[str, Any] | None:
         return _facet(self.run.facets, name)
+
+
+def _joined(namespace: str, name: str) -> str:
+    """A dataset's namespace and name as one key, as `Dataset.key` describes."""
+    namespace = "file://" if namespace == "file" else namespace
+    if name.startswith("/"):
+        return f"{namespace}{name}"
+    return f"{namespace}/{name}"
 
 
 def _facet(facets: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
