@@ -144,6 +144,21 @@ class TestTheDatabricksCapture:
         written = sorted({d for a in record.activities for d in a.outputs})
         assert written == list(self.TABLES)
 
+    def test_commands_are_named_on_the_no_datasets_line_not_listed(self):
+        # USE CATALOG, SET TAGS and CREATE VOLUME are sent as jobs of their own with
+        # no datasets (#70); each run sends them under its own job prefix.
+        record = build(self.events(), config=self.CONFIG, vocabulary=vocabulary.load())
+        actions = {key.rsplit(".", 1)[-1] for key in record.scope.no_datasets}
+        assert actions == {
+            "execute_create_volume_command",
+            "execute_set_catalog_command",
+            "execute_set_column_kv_tags_command",
+            "execute_set_securable_kv_tags_command",
+        }
+        assert all(a.inputs or a.outputs for a in record.activities)
+        # The mark waits for a rule saying they process no personal data.
+        assert not record.completeness.complete
+
     def test_every_projection_reads_it_and_names_the_same_tables(self):
         from qedro import erasure, quality, render
 

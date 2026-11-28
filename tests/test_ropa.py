@@ -507,8 +507,10 @@ class TestOrchestrationParents:
     def test_the_link_is_the_run_id_not_the_job_name(self):
         # The child names the parent job but a run that is not in view, so
         # nothing here states that this invocation is its parent.
+        # It reads and writes nothing, so since #70 it is named on `no datasets`.
         out = record(orchestrated(child_names_run="some-other-run"))
-        assert "dbt/dbt-run-project" in [a.key for a in out.activities]
+        assert out.scope.parents == ()
+        assert out.scope.no_datasets == ("dbt/dbt-run-project",)
 
     def test_the_window_still_includes_the_parent_s_events(self):
         out = record(orchestrated())
@@ -528,12 +530,12 @@ class TestOrchestrationParents:
 
     def test_against_real_airflow_lineage(self):
         # The DAG run is the parent. `notify` reads and writes nothing and is
-        # not a parent, so it stays listed: no datasets alone is not the rule.
+        # not a parent, so it is not one of these; since #70 it is named on the
+        # scope's `no datasets` line instead (TestAJobThatReadsAndWritesNothing).
         out = real("airflow-3.3.1")
         assert out.scope.parents == ("default/orders_daily",)
         assert [a.key for a in out.activities] == [
             "default/orders_daily.extract_orders",
-            "default/orders_daily.notify",
             "default/orders_daily.score_orders",
         ]
         assert out.scope.jobs == 4
@@ -583,6 +585,102 @@ class TestOrchestrationParents:
             "acme.crm/newsletter-export",
             "cordata.fraud/transactions-scored-daily",
         } <= keys
+
+
+def command(name="execute_set_catalog_command", *, facet=None, kind="COMPLETE"):
+    """A job that reads and writes nothing, as a Spark command is sent (#70)."""
+    raw = {
+        "eventType": kind,
+        "eventTime": "2026-03-01T09:00:00Z",
+        "run": {"runId": f"run-{name}"},
+        "job": {"namespace": "spark", "name": name, "facets": {}},
+    }
+    if facet:
+        raw["job"]["facets"]["processing"] = facet
+    parsed = parse_event(raw)
+    assert parsed is not None
+    return parsed
+
+
+class TestAJobThatReadsAndWritesNothing:
+    """cordata-tech/qedro#70: a job with no datasets is named, not listed as an activity.
+
+    Nothing in its events says what it processes, so it is not a row of the record;
+    and nothing says it processes no personal data either, so the mark is withheld
+    until a person says which it is, in a rule of the mapping file.
+    """
+
+    def test_it_is_not_an_activity_and_is_named_on_its_own_line(self):
+        out = record([event(facet=EVIDENCED), command()])
+        assert [a.key for a in out.activities] == ["acme.fraud/scored"]
+        assert out.scope.no_datasets == ("spark/execute_set_catalog_command",)
+        [line] = [value for label, value in out.scope.lines() if label == "no datasets"]
+        assert line.startswith("1 job not listed as an activity — it read and wrote no datasets")
+        assert line.endswith(": spark/execute_set_catalog_command")
+
+    def test_it_is_still_a_job_that_was_looked_at_and_inside_the_window(self):
+        out = record([event(facet=EVIDENCED), command()])
+        assert out.scope.jobs == 2
+        assert out.scope.since == datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
+
+    def test_the_mark_is_withheld_until_a_rule_says_what_it_is(self):
+        out = record([event(facet=EVIDENCED), command()])
+        assert not out.complete
+        [reason] = out.completeness.reasons
+        assert "spark/execute_set_catalog_command" in reason
+        assert "out_of_scope" in reason
+
+    def test_a_rule_leaving_it_out_moves_it_to_left_out_and_the_mark_stands(self):
+        out = record(
+            [event(facet=EVIDENCED), command()],
+            cfg='jobs:\n  "spark/execute_*": {out_of_scope: "a Spark command"}\n',
+        )
+        assert out.scope.no_datasets == ()
+        assert [left.job for left in out.scope.left_out] == ["spark/execute_set_catalog_command"]
+        assert out.complete
+
+    def test_a_rule_giving_a_purpose_keeps_it_an_activity(self):
+        out = record(
+            [event(facet=EVIDENCED), command()],
+            cfg='jobs:\n  "spark/*": {purpose: p, legal_basis: consent}\n',
+        )
+        assert "spark/execute_set_catalog_command" in [a.key for a in out.activities]
+        assert out.scope.no_datasets == ()
+
+    def test_a_processing_facet_keeps_it_an_activity(self):
+        # Someone said it is processing; tidying the row away would hide that.
+        out = record([event(facet=EVIDENCED), command(facet=EVIDENCED)])
+        assert "spark/execute_set_catalog_command" in [a.key for a in out.activities]
+        assert out.scope.no_datasets == ()
+
+    def test_a_job_that_wrote_in_one_run_stays_an_activity(self):
+        # Every event in the window must have no datasets, not only the last.
+        wrote = event(name="execute_set_catalog_command", namespace="spark", facet=EVIDENCED)
+        out = record([command(), wrote])
+        assert out.scope.no_datasets == ()
+
+    def test_a_parent_is_named_as_a_parent_not_here(self):
+        out = record(orchestrated())
+        assert out.scope.no_datasets == ()
+
+    def test_the_json_names_it_in_the_scope_outside_the_covered_fields(self):
+        import json
+
+        from qedro import render, signoff
+
+        out = record([event(facet=EVIDENCED), command()])
+        document = json.loads(render.FORMATS["json"](out))
+        assert document["scope"]["no_datasets"] == ["spark/execute_set_catalog_command"]
+        assert not any(path[0] == "scope" for path in signoff.COVERED["ropa/art30"])
+
+    def test_against_real_airflow_lineage(self):
+        # `notify` reads and writes nothing and is no parent. Until #70 it was an
+        # activity with no purpose; it may send mail to people, so the mark is still
+        # withheld until a rule says what it does.
+        out = real("airflow-3.3.1")
+        assert out.scope.no_datasets == ("default/orders_daily.notify",)
+        assert not out.complete
+        assert any("default/orders_daily.notify" in r for r in out.completeness.reasons)
 
 
 def real(fixture):

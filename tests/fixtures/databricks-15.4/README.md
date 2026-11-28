@@ -42,7 +42,8 @@ and `spark.openlineage.parentJobNamespace` to `databricks`, which renames its jo
   facet on `RUNNING` events: `spark.databricks.job.id`, `spark.databricks.job.runId`,
   `spark.databricks.notebook.path`, the user and the cluster's name and tags.
 - **Commands become jobs with no datasets:** setting the catalog, setting tags, creating
-  a volume.
+  a volume. Since #70 Qedro names them on the scope's `no datasets` line rather than
+  listing them as activities, and withholds the mark until a rule says what they are.
 - **Two `RUNNING` events in the same millisecond, with different content:** in the first
   run, one from the Spark job starting, carrying `environment-properties`, and one from
   the SQL execution, carrying the output. Until #69 Qedro's check for an event stored

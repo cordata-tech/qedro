@@ -8,6 +8,19 @@ before `1.0`.
 
 ## Unreleased
 
+- **A job that reads and writes no datasets is no longer listed as an activity.**
+  openlineage-spark sends each command a notebook runs, such as `USE CATALOG` or
+  `ALTER TABLE … SET TAGS`, as a job with no inputs and no outputs, and the record
+  listed each one as an activity with no purpose (#70). Such a job is now named on a
+  `no datasets` line of the scope statement, in every format, and in the JSON as
+  `scope.no_datasets`. The mark is still withheld, with a reason naming the jobs,
+  because no datasets is not evidence of no personal data; a rule in the mapping file
+  giving a purpose and legal basis makes the job an activity again, and one with
+  `out_of_scope` moves it to `left out`. A job carrying a `processing` facet, or that
+  wrote a dataset in any run in the window, stays an activity. **Records over lineage
+  with such jobs list fewer activities**, so a sign-off made before this release on one
+  of them covers a different record and reads as stale; Airflow's `notify` task in the
+  test capture is one.
 - **Two `RUNNING` events at the same instant are two events.** The check for an event
   stored twice (#58) took two records with the same job, run, event type and time but
   different content for two versions of one event, and withheld the mark. A run sends

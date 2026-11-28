@@ -80,8 +80,27 @@ it is left out of the activity list and named in the scope statement instead:
 A parent that has datasets of its own, or declares purpose and legal basis, stays
 listed. The match is on the parent's run id, not on the job's name, so nothing depends
 on dbt's naming. A backend that drops the `parent` facet, as Snowflake's external
-lineage does, leaves the invocation listed. The reasoning is on
-[#8](https://github.com/cordata-tech/qedro/issues/8).
+lineage does, leaves the invocation a job with no datasets, described next. The
+reasoning is on [#8](https://github.com/cordata-tech/qedro/issues/8).
+
+A job that is no parent and read and wrote no datasets in the window is not listed
+either, unless it carries a `processing` facet or a rule in the mapping file matches it
+with a purpose, a legal basis or `out_of_scope`. openlineage-spark sends each command a
+notebook runs — `USE CATALOG`, `ALTER TABLE … SET TAGS`, `CREATE VOLUME` — as a job of
+its own with no inputs and no outputs, and an Airflow task that sends mail looks the
+same. Nothing in the events says whether such a job processes personal data, so it is
+named on its own line and the mark is withheld until a rule says which it is:
+
+```console
+    no datasets   1 job not listed as an activity — it read and wrote no datasets in the
+                  window and carries no processing facet or mapping rule:
+                  default/orders_daily.notify
+```
+
+A rule with a purpose and legal basis makes the job an activity again, and one with
+`out_of_scope`, described below, moves it to the `left out` line, and either one stops
+the job from withholding the mark. The reasoning is on
+[#70](https://github.com/cordata-tech/qedro/issues/70).
 
 A job that read datasets and wrote none stays listed, and is named on its own line.
 Spark's integration emits one such job for each action it runs to infer a schema, and

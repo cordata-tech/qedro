@@ -533,6 +533,9 @@ def _(record: Record, *, indent: int = 2) -> str:
             "jobs": record.scope.jobs,
             "parents": list(record.scope.parents),
             "read_only": list(record.scope.read_only),
+            # Jobs that read and wrote nothing, named rather than listed (#70). In the
+            # scope, beside the covered fields, as `parents` and `left_out` are.
+            "no_datasets": list(record.scope.no_datasets),
             # Jobs a rule left out as processing no personal data, with its reason
             # and anything on their datasets that contradicts it (#65). In the
             # scope, beside the fields a sign-off covers: a left-out job is

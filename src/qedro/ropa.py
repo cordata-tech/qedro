@@ -295,6 +295,10 @@ class Scope(scope.Scope):
     #: events, and which of them is a processing activity is the reader's call.
     #: See cordata-tech/qedro#22.
     read_only: tuple[str, ...] = ()
+    #: Jobs that read and wrote no datasets in the window, are no parent, and
+    #: carry no processing facet or rule saying what they are — `_no_datasets`.
+    #: Named rather than listed, and the mark is withheld until a rule says (#70).
+    no_datasets: tuple[str, ...] = ()
     #: Jobs a mapping rule left out as processing no personal data, with the
     #: rule's reason. Listed, as `parents` are, so the omission is visible (#65).
     left_out: tuple[LeftOut, ...] = ()
@@ -337,6 +341,21 @@ class Scope(scope.Scope):
                         f"{words.plural(n, 'an activity', 'activities')} — "
                         f"{words.plural(n, 'a parent run', 'parent runs')} with no datasets "
                         f"and no processing facet: {', '.join(self.parents)}"
+                    ),
+                )
+            )
+        if self.no_datasets:
+            n = len(self.no_datasets)
+            out.append(
+                (
+                    "no datasets",
+                    (
+                        f"{n} {words.plural(n, 'job', 'jobs')} not listed as "
+                        f"{words.plural(n, 'an activity', 'activities')} — "
+                        f"{words.plural(n, 'it', 'they')} read and wrote no datasets in the "
+                        f"window and {words.plural(n, 'carries', 'carry')} no processing "
+                        "facet or mapping rule: "
+                        f"{', '.join(self.no_datasets)}"
                     ),
                 )
             )
@@ -502,6 +521,7 @@ def build(
         grouped.setdefault(event.job.key, []).append(event)
 
     parents = _parents(grouped)
+    no_datasets = _no_datasets(grouped, config, parents)
     tagged = _tags_in_view(events)
     labels = stack_module.labels(config.platforms)
     kinds = stack_module.kinds(config.platform_kinds)
@@ -514,7 +534,7 @@ def build(
             stack=stack_module.of_job(job_events, labels, kinds),
         )
         for key, job_events in sorted(grouped.items())
-        if key not in parents
+        if key not in parents and key not in no_datasets
     ]
     # A job a rule leaves out is still built, so what its datasets carry can be
     # checked against the rule's claim, and then kept out of the activities (#65).
@@ -535,11 +555,14 @@ def build(
         since=since,
         until=until,
         declared=len(declared),
-        parents={key: grouped[key] for key in parents},
+        parents={key: grouped[key] for key in (*parents, *no_datasets)},
         left_out={a.key: a for a in every_job if a.rule and a.rule.out_of_scope},
     )
     scope = replace(
         scope,
+        # Counted and timed with the parents above, and named apart from them.
+        parents=parents,
+        no_datasets=no_datasets,
         left_out=left_out,
         # Left-out jobs included: their domain produced lineage, whatever the
         # record lists.
@@ -816,8 +839,8 @@ def _parents(grouped: Mapping[str, Sequence[Event]]) -> tuple[str, ...]:
     Nothing here reads dbt's `jobType` values or its `dbt-run-` naming, so an
     Airflow DAG run or a Spark application run is treated the same way. A
     backend that drops the `parent` facet — Snowflake's external lineage does —
-    leaves the invocation listed, which is the behaviour before this rule and
-    not a wrong answer.
+    leaves the invocation a job with no datasets, which `_no_datasets` names
+    and which withholds the mark until a rule says what it is (#70).
     """
     parent_runs: set[str] = set()
     for job_events in grouped.values():
@@ -835,6 +858,39 @@ def _parents(grouped: Mapping[str, Sequence[Event]]) -> tuple[str, ...]:
         if any(e.inputs or e.outputs for e in job_events):
             continue
         if any(e.job_facet(FACET) for e in job_events):
+            continue
+        out.append(key)
+    return tuple(sorted(out))
+
+
+def _no_datasets(
+    grouped: Mapping[str, Sequence[Event]], config: Config, parents: Sequence[str]
+) -> tuple[str, ...]:
+    """Jobs that read and wrote nothing, and that nobody has said anything about.
+
+    openlineage-spark sends each command a notebook runs, such as `USE CATALOG`
+    or `ALTER TABLE … SET TAGS`, as a job of its own with no inputs and no
+    outputs, and an Airflow task that sends mail looks the same. Listed as an
+    activity, each is a row with no purpose that can never be evidenced (#70).
+
+    A job is one of these when every event of it in the window names no dataset,
+    it is not a parent (`_parents`), it carries no `processing` facet, and no
+    rule in the mapping file matches it with a purpose, a legal basis or a reason
+    to leave it out. Each of those is somebody saying what the job is, and that
+    is never tidied away. What is left is named on the scope's own line, and the
+    mark is withheld: no datasets is not evidence of no personal data.
+    """
+    out = []
+    for key, job_events in grouped.items():
+        if key in parents:
+            continue
+        if any(e.inputs or e.outputs for e in job_events):
+            continue
+        if any(e.job_facet(FACET) for e in job_events):
+            continue
+        first = job_events[0]
+        rule = config.rule_for(first.job.namespace, first.job.name)
+        if rule and (rule.purpose or rule.legal_basis or rule.out_of_scope):
             continue
         out.append(key)
     return tuple(sorted(out))
@@ -982,6 +1038,16 @@ def _completeness(
             f"{n} {words.plural(n, 'job', 'jobs')} left out of the record as processing no "
             f"personal data {words.plural(n, 'reads or writes', 'read or write')} data "
             "classified as personal: " + " — ".join(left.contradiction() for left in contradicted)
+        )
+
+    if scope.no_datasets:
+        n = len(scope.no_datasets)
+        completeness = completeness.degraded(
+            f"{n} {words.plural(n, 'job reads', 'jobs read')} and "
+            f"{words.plural(n, 'writes', 'write')} no datasets, and nothing says whether "
+            f"{words.plural(n, 'it processes', 'they process')} personal data: "
+            f"{', '.join(scope.no_datasets)} — a rule in the mapping file can give a "
+            "purpose and legal basis, or leave a job out with `out_of_scope`"
         )
 
     if not activities:
