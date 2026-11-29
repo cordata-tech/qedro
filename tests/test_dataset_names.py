@@ -12,6 +12,8 @@ with openlineage-spark 1.55.0.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from qedro import config, provenance, vocabulary
 from qedro.events import parse_event
 from qedro.ropa import build
@@ -241,3 +243,50 @@ class TestTheLineageSystemTable:
             "qedro_ws.information_schema.column_tags",
             "qedro_ws.information_schema.table_tags",
         }
+
+
+class TestTheLabsSparkJob:
+    """`tests/fixtures/qedro-lab-spark-4.1`: Spark under Airflow writing Iceberg tables
+    through a REST catalog, two days of qedro-lab's fortnight (qedro-lab#8).
+
+    The naming from #67 again, from a catalog that is not Databricks' and with no
+    cloud account: openlineage-spark 1.55.0 names each Iceberg table by its S3 path
+    and gives `http://iceberg-rest:8181` + `acme.<table>` in `symlinks`.
+    """
+
+    CATALOG = "http://iceberg-rest:8181"
+
+    @staticmethod
+    def events():
+        from qedro.sources import read_dir
+
+        events, report = read_dir(Path("tests/fixtures/qedro-lab-spark-4.1"))
+        assert (report.events, report.skipped_records) == (130, 0)
+        assert report.clean, report.reasons()
+        return events
+
+    def record(self):
+        return build(self.events(), config=config.parse("controller: ACME GmbH\n"),
+                     vocabulary=vocabulary.load())  # fmt: skip
+
+    def test_each_iceberg_table_is_named_by_the_catalog(self):
+        spark = [a for a in self.record().activities if a.name.startswith("acme_orders_lakehouse.")]
+        assert {d for a in spark for d in a.outputs} == {
+            f"{self.CATALOG}/acme.orders",
+            f"{self.CATALOG}/acme.orders_daily",
+        }
+        assert "file:///warehouse/raw/orders.csv" in {d for a in spark for d in a.inputs}
+
+    def test_the_spark_application_sits_under_the_airflow_task(self):
+        record = self.record()
+        assert {"acme/acme_daily.orders_lakehouse", "acme/acme_orders_lakehouse"} <= set(
+            record.scope.parents
+        )
+        application = [e for e in self.events() if e.job.key == "acme/acme_orders_lakehouse"]
+        named = {(e.run_facet("parent") or {}).get("job", {}).get("name") for e in application}
+        assert named == {"acme_daily.orders_lakehouse"}
+
+    def test_a_table_is_found_by_the_name_a_person_types(self):
+        assert provenance.resolve(self.events(), "acme.orders_daily") == [
+            f"{self.CATALOG}/acme.orders_daily"
+        ]

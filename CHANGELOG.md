@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- **Spark writing Iceberg tables through a REST catalog is tested against a real
+  capture**: two days of qedro-lab's fortnight with a Spark 4.1 job under Airflow and
+  openlineage-spark 1.55.0 (qedro-lab#8), in `tests/fixtures/qedro-lab-spark-4.1`.
+  Each table is named by its catalog name, `http://iceberg-rest:8181/acme.orders`, as
+  Unity Catalog's tables are since #67, and the Spark application is a parent under
+  the Airflow task. `docs/compatibility.md` gains the row.
+
 - **The names in a reason or a scope line are marked, as in an explanation** (#74).
   Every reason the mark is withheld, and every line of the scope statement, now puts a
   file path, a job, a dataset or a command-line flag in backticks, as `--explain`
