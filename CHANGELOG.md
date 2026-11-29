@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.35.0 — 2026-11-29
+
 - **Databricks' lineage table names a table as the events do**, checked against a real
   export: the rows of `system.access.table_lineage` for the Databricks capture name
   each table by the three-part name the `symlinks` facet gives it and its storage by
