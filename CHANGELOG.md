@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.36.0 — 2026-11-29
+
 - **Spark writing Iceberg tables through a REST catalog is tested against a real
   capture**: two days of qedro-lab's fortnight with a Spark 4.1 job under Airflow and
   openlineage-spark 1.55.0 (qedro-lab#8), in `tests/fixtures/qedro-lab-spark-4.1`.
