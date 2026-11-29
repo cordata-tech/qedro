@@ -252,9 +252,10 @@ class TestEveryFormatStatesItsScope:
             scope = json_lib.loads(render.FORMATS[fmt](built))["scope"]
             assert scope["read_only"] == ["acme.fraud/monitor"]
         else:
+            # Markdown keeps the marks around a name, the other formats drop them (#74).
             assert "1 activity read datasets and wrote none: acme.fraud/monitor" in readable(
                 built, fmt
-            )
+            ).replace("`", "")
 
     @pytest.mark.parametrize("fmt", FORMATS)
     def test_a_silent_domain_is_named(self, fmt):
@@ -469,8 +470,11 @@ class TestEveryProjectionKeepsTheProperties:
         built = PROJECTIONS[projection](cfg)
         assert not built.complete
         out = readable(built, fmt)
+        # Compared without the marks: text, PDF and workbook print a name as itself (#74).
         for reason in built.completeness.reasons:
-            assert " ".join(reason.split()) in out, f"{projection}/{fmt} dropped a reason"
+            assert " ".join(reason.replace("`", "").split()) in out.replace("`", ""), (
+                f"{projection}/{fmt} dropped a reason"
+            )
 
 
 class TestQualityRendering:
@@ -493,7 +497,7 @@ class TestQualityRendering:
             assert scope["domains_filter"] == ["fraud"]
             assert scope["left_out"] == [{"domain": "crm", "datasets": 1, "guessed": True}]
         else:
-            out = readable(built, fmt)
+            out = readable(built, fmt).replace("`", "")
             assert (
                 "--domain fraud left out 1 dataset: 1 in crm (guessed from the job namespace)"
                 in out

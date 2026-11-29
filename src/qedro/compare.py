@@ -36,7 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import document
+from . import document, words
 from .errors import ConfigError, UsageError
 from .ropa import Provenance
 from .scope import Scope
@@ -304,18 +304,18 @@ def _scope(before: Side, after: Side, comparability: Comparability) -> CompareSc
         # Not *before* and *after*: one side is a spreadsheet and the other is a
         # record built from events, and which is which is the finding.
         return DriftScope(
-            source=f"{before.origin} against {after.origin}",
+            source=f"{words.code(before.origin)} against {words.code(after.origin)}",
             since=after.since,
             until=after.until,
             rows=(
-                ("register", f"{before.origin} — {len(before.entries)} entries"),
-                ("record", f"{after.origin} — {after.window()}"),
-                ("read from", after.source or "unknown"),
+                ("register", f"{words.code(before.origin)} — {len(before.entries)} entries"),
+                ("record", f"{words.code(after.origin)} — {after.window()}"),
+                ("read from", words.code(after.source) if after.source else "unknown"),
             ),
         )
     rows = [
-        ("before", f"{before.origin} — {before.window()}"),
-        ("after", f"{after.origin} — {after.window()}"),
+        ("before", f"{words.code(before.origin)} — {before.window()}"),
+        ("after", f"{words.code(after.origin)} — {after.window()}"),
         (
             "sources",
             comparability.sources[0]
@@ -329,7 +329,7 @@ def _scope(before: Side, after: Side, comparability: Comparability) -> CompareSc
             ("written by", f"qedro {comparability.versions[0]} / qedro {comparability.versions[1]}")
         )
     return CompareScope(
-        source=f"{before.origin} → {after.origin}",
+        source=f"{words.code(before.origin)} → {words.code(after.origin)}",
         since=min(starts) if starts else None,
         until=max(ends) if ends else None,
         rows=tuple(rows),

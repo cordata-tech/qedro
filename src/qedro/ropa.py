@@ -261,8 +261,8 @@ class LeftOut:
         by_dataset: dict[str, list[str]] = {}
         for dataset, key, value in self.personal_data:
             by_dataset.setdefault(dataset, []).append(f"{key} {value}")
-        return f"{self.job}, which touches " + "; ".join(
-            f"{dataset} ({', '.join(tags)})" for dataset, tags in by_dataset.items()
+        return f"{words.code(self.job)}, which touches " + "; ".join(
+            f"{words.code(dataset)} ({', '.join(tags)})" for dataset, tags in by_dataset.items()
         )
 
 
@@ -280,7 +280,7 @@ class ExportScope:
 
     def line(self) -> str:
         out = (
-            f"{self.origin}: {self.tags} {words.plural(self.tags, 'tag', 'tags')} on "
+            f"{words.code(self.origin)}: {self.tags} {words.plural(self.tags, 'tag', 'tags')} on "
             f"{self.tables} {words.plural(self.tables, 'table', 'tables')}, read as what the "
             "catalog held when it was exported, not as evidence from a run"
         )
@@ -289,7 +289,7 @@ class ExportScope:
             out += (
                 f"; {n} {words.plural(n, 'table names', 'tables name')} no dataset in the "
                 f"events, so {words.plural(n, 'its tags are', 'their tags are')} attached to "
-                f"nothing: {', '.join(self.unmatched)}"
+                f"nothing: {words.codes(self.unmatched)}"
             )
         if self.no_value:
             out += (
@@ -365,7 +365,7 @@ class Scope(scope.Scope):
             ("in view", f"{self.jobs} jobs, {self.datasets} datasets, {self.events} events"),
         ]
         if self.namespaces:
-            out.append(("namespaces", ", ".join(self.namespaces)))
+            out.append(("namespaces", words.codes(self.namespaces)))
         out.append(
             (
                 "provenance",
@@ -384,7 +384,7 @@ class Scope(scope.Scope):
                         f"{n} {words.plural(n, 'job', 'jobs')} not listed as "
                         f"{words.plural(n, 'an activity', 'activities')} — "
                         f"{words.plural(n, 'a parent run', 'parent runs')} with no datasets "
-                        f"and no processing facet: {', '.join(self.parents)}"
+                        f"and no processing facet: {words.codes(self.parents)}"
                     ),
                 )
             )
@@ -399,7 +399,7 @@ class Scope(scope.Scope):
                         f"{words.plural(n, 'it', 'they')} read and wrote no datasets in the "
                         f"window and {words.plural(n, 'carries', 'carry')} no processing "
                         "facet or mapping rule: "
-                        f"{', '.join(self.no_datasets)}"
+                        f"{words.codes(self.no_datasets)}"
                     ),
                 )
             )
@@ -417,7 +417,7 @@ class Scope(scope.Scope):
                         f"{words.plural(n, 'an activity', 'activities')}, by a rule in the "
                         "mapping file saying "
                         + "; ".join(
-                            f"{reason}: {', '.join(jobs)}" for reason, jobs in by_reason.items()
+                            f"{reason}: {words.codes(jobs)}" for reason, jobs in by_reason.items()
                         )
                     ),
                 )
@@ -447,7 +447,7 @@ class Scope(scope.Scope):
                         f"{words.plural(self.datasets, 'dataset', 'datasets')} "
                         f"{words.plural(n, 'carries', 'carry')} "
                         f"no classification the record can use: "
-                        f"{', '.join(self.unclassified)}"
+                        f"{words.codes(self.unclassified)}"
                     ),
                 )
             )
@@ -458,7 +458,7 @@ class Scope(scope.Scope):
                     "read only",
                     (
                         f"{n} {words.plural(n, 'activity', 'activities')} read datasets "
-                        f"and wrote none: {', '.join(self.read_only)}"
+                        f"and wrote none: {words.codes(self.read_only)}"
                     ),
                 )
             )
@@ -1130,7 +1130,7 @@ def _completeness(
     if not controller:
         completeness = completeness.degraded(
             "no controller is declared, and Art. 30(1)(a) requires one — "
-            "set `controller:` in qedro.yaml"
+            "set `controller:` in `qedro.yaml`"
         )
 
     # Before the early return below, so a record made only of declared
@@ -1162,7 +1162,7 @@ def _completeness(
             f"{n} {words.plural(n, 'job reads', 'jobs read')} and "
             f"{words.plural(n, 'writes', 'write')} no datasets, and nothing says whether "
             f"{words.plural(n, 'it processes', 'they process')} personal data: "
-            f"{', '.join(scope.no_datasets)} — a rule in the mapping file can give a "
+            f"{words.codes(scope.no_datasets)} — a rule in the mapping file can give a "
             "purpose and legal basis, or leave a job out with `out_of_scope`"
         )
 
@@ -1197,9 +1197,9 @@ def _completeness(
         n = len(from_export)
         completeness = completeness.degraded(
             f"{n} {words.plural(n, 'dataset is', 'datasets are')} classified from the tag "
-            f"export {scope.tag_export.origin} rather than by an emitted facet, so "
+            f"export {words.code(scope.tag_export.origin)} rather than by an emitted facet, so "
             f"{words.plural(n, 'that classification is', 'those classifications are')} "
-            f"asserted rather than proven: {', '.join(from_export)}"
+            f"asserted rather than proven: {words.codes(from_export)}"
         )
 
     silent_fields = [a for a in activities if not a.purpose or not a.legal_basis]

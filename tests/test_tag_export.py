@@ -162,12 +162,12 @@ class TestTheDatabricksRecord:
     def test_the_mark_is_withheld_naming_the_tables_the_export_classified(self):
         reasons = databricks().completeness.reasons
         [reason] = [r for r in reasons if "tag export" in r]
-        assert reason.startswith(f"3 datasets are classified from the tag export {EXPORT}")
+        assert reason.startswith(f"3 datasets are classified from the tag export `{EXPORT}`")
         assert all(table in reason for table in TAGGED)
 
     def test_the_scope_names_the_export_once(self):
         [line] = [v for k, v in databricks().scope.lines() if k == "tag export"]
-        assert line.startswith(f"{EXPORT}: 13 tags on 3 tables, read as what the catalog held")
+        assert line.startswith(f"`{EXPORT}`: 13 tags on 3 tables, read as what the catalog held")
 
     @pytest.mark.parametrize("fmt", formats_for(type(databricks(tags=None))))
     def test_every_format_labels_a_value_from_the_export_and_never_names_the_column(self, fmt):
@@ -228,7 +228,7 @@ class TestAnExportBesideTheEvents:
         [line] = [v for k, v in record.scope.lines() if k == "tag export"]
         assert line.endswith(
             "1 table names no dataset in the events, so its tags are attached to "
-            "nothing: main.sales.refunds"
+            "nothing: `main.sales.refunds`"
         )
 
     def test_a_tag_outside_what_art30_asks_for_classifies_nothing(self, tmp_path):

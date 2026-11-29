@@ -154,7 +154,7 @@ class Scope(scope_module.Scope):
             held = self.checks - self.failures
             out.append(("assertions", f"{self.checks} run, {held} held, {self.failures} failed"))
         if self.domains_filter:
-            asked = f"--domain {', '.join(self.domains_filter)}"
+            asked = f"`--domain` {', '.join(self.domains_filter)}"
             if self.left_out:
                 total = sum(n for _, n, _ in self.left_out)
                 value = f"{asked} left out {words.count(total, 'dataset')}: {self.left_out_text()}"
@@ -442,7 +442,7 @@ def _completeness(
         # than what was looked at. See #11.
         total = sum(n for _, n, _ in scope.left_out)
         reason = (
-            f"--domain {', '.join(scope.domains_filter)} left out all "
+            f"`--domain` {', '.join(scope.domains_filter)} left out all "
             f"{words.count(total, 'dataset')} in view: {scope.left_out_text()}"
         )
         if scope.guessed_left_out:

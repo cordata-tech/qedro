@@ -315,13 +315,13 @@ class TestTheDomainFilterIsStated:
         assert out.scope.left_out == (("crm", 2, True),)
         [line] = [v for k, v in out.scope.lines() if k == "filter"]
         assert line == (
-            "--domain fraud left out 2 datasets: 2 in crm (guessed from the job namespace)"
+            "`--domain` fraud left out 2 datasets: 2 in crm (guessed from the job namespace)"
         )
 
     def test_a_filter_that_left_nothing_out_says_so(self):
         out = record(self.EVENTS(), domains=["fraud", "crm"])
         assert [v for k, v in out.scope.lines() if k == "filter"] == [
-            "--domain fraud, crm left nothing out"
+            "`--domain` fraud, crm left nothing out"
         ]
 
     def test_no_filter_no_line(self):
@@ -343,7 +343,7 @@ class TestTheDomainFilterIsStated:
         out = record(self.EVENTS(), domains=["orders"])
         [reason] = out.completeness.reasons
         assert "no datasets were found" not in reason
-        assert reason.startswith("--domain orders left out all 4 datasets in view:")
+        assert reason.startswith("`--domain` orders left out all 4 datasets in view:")
         assert "`domain:` on a mapping rule overrides the guess" in reason
 
     def test_against_real_dbt_lineage(self):

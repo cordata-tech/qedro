@@ -205,7 +205,7 @@ class TestChoosingTheErasureAmongSeveral:
         assert out.tombstone.candidates == 3  # the 5th, 6th and 7th
         rows = dict(out.scope.lines())
         assert rows["candidates"] == (
-            "3 completed runs overwrote it; the first after --since was taken"
+            "3 completed runs overwrote it; the first after `--since` was taken"
         )
 
     def test_without_since_several_overwrites_withhold_the_mark(self):
@@ -214,7 +214,7 @@ class TestChoosingTheErasureAmongSeveral:
         assert out.tombstone.ambiguous
         assert not out.complete
         [reason] = out.completeness.reasons
-        assert "5 runs overwrote" in reason and "pass --since" in reason
+        assert "5 runs overwrote" in reason and "pass `--since`" in reason
 
     def test_with_since_the_same_estate_can_earn_it(self):
         out = record([*self.nightly(), *chain(day=10)], since=at(4, 12))
@@ -256,7 +256,7 @@ class TestChoosingTheErasureAmongSeveral:
         out = record(events, since=at(4))
         assert (out.tombstone.state, out.tombstone.at) == ("DROP", at(6))
         assert dict(out.scope.lines())["candidates"] == (
-            "2 completed runs dropped or overwrote it; the first after --since was "
+            "2 completed runs dropped or overwrote it; the first after `--since` was "
             "taken, a drop or truncate in preference to an overwrite"
         )
 
@@ -544,7 +544,7 @@ class TestTheMark:
     def test_an_asserted_tombstone_withholds_it_even_when_everything_was_rewritten(self):
         out = record(chain(day=10), since=at(5))
         assert not out.complete
-        assert any("--since rather than from an emitted" in r for r in out.completeness.reasons)
+        assert any("`--since` rather than from an emitted" in r for r in out.completeness.reasons)
 
     def test_all_four_reasons_can_appear_at_once(self):
         events = list(chain(day=3))
@@ -579,7 +579,7 @@ class TestTheScopeStatement:
 
     def test_the_lines_name_the_tombstone_and_its_provenance(self):
         rows = dict(record(chain(day=10), since=at(5)).scope.lines())
-        assert rows["erased"] == ERASED
+        assert rows["erased"] == f"`{ERASED}`"
         assert "not emitted" in rows["tombstone"]
 
     def test_and_say_so_when_it_was_emitted(self):

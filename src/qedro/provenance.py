@@ -40,6 +40,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from . import scope as scope_module
 from . import stack as stack_module
+from . import words
 from .config import Config, Controller
 from .events import Event
 from .mark import Completeness
@@ -302,7 +303,7 @@ class Scope(scope_module.Scope):
 
     def lines(self) -> tuple[tuple[str, str], ...]:
         out = [
-            ("dataset", self.dataset or "unknown"),
+            ("dataset", words.code(self.dataset) if self.dataset else "unknown"),
             ("in view", f"{self.steps} steps, {self.events} events"),
             (
                 "evidence",
@@ -729,7 +730,7 @@ def _completeness(
     produced = [s for s in steps if s.production]
     if not produced:
         return completeness.degraded(
-            f"nothing in the window produced {dataset} — there is no chain to follow, "
+            f"nothing in the window produced {words.code(dataset)} — there is no chain to follow, "
             "which is not the same as the dataset having no origin"
         )
 

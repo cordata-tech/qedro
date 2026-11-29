@@ -130,7 +130,7 @@ class ReadReport:
         if self.skipped_records:
             out.append(f"{self.skipped_records} records were not usable OpenLineage events")
         if self.unreadable:
-            shown = ", ".join(self.unreadable[:3])
+            shown = ", ".join(_unreadable(u) for u in self.unreadable[:3])
             more = f" and {len(self.unreadable) - 3} more" if len(self.unreadable) > 3 else ""
             out.append(f"could not read {shown}{more}")
         if self.truncated:
@@ -239,7 +239,7 @@ def passed_over_text(paths: tuple[str, ...]) -> str:
     if not paths:
         return ""
     n = len(paths)
-    shown = ", ".join(paths[:3])
+    shown = words.codes(paths[:3])
     more = f" and {n - 3} more" if n > 3 else ""
     neither = words.plural(
         n,
@@ -247,6 +247,12 @@ def passed_over_text(paths: tuple[str, ...]) -> str:
         "their names nor their starts say they hold",
     )
     return f"{words.count(n, 'file')} not read, because neither {neither} events: {shown}{more}"
+
+
+def _unreadable(entry: str) -> str:
+    """`events.ndjson (JSONDecodeError)` with its file marked as a name (#74)."""
+    name, sep, why = entry.partition(" (")
+    return f"{words.code(name)}{sep}{why}"
 
 
 def utc(value: datetime) -> datetime:

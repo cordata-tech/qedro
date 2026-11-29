@@ -386,8 +386,8 @@ class TestTheComparisonsOwnScope:
     def test_it_names_both_documents_and_the_window_of_each(self):
         result = compared(document(), document())
         rows = dict(result.scope.lines())
-        assert rows["before"].startswith("before — 2026-03-01")
-        assert rows["after"].startswith("after — 2026-03-01")
+        assert rows["before"].startswith("`before` — 2026-03-01")
+        assert rows["after"].startswith("`after` — 2026-03-01")
 
     def test_its_window_spans_both(self):
         result = compared(document(), document(until="2026-04-30T00:00:00+00:00"))

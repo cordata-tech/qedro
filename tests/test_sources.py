@@ -241,11 +241,11 @@ class TestFilesTheReaderPassesOver:
         assert passed_over_text(()) == ""
         assert passed_over_text(("README.md",)) == (
             "1 file not read, because neither its name nor its start says it holds "
-            "events: README.md"
+            "events: `README.md`"
         )
         many = passed_over_text(("a.md", "b.md", "c.md", "d.md", "e.md"))
         assert many.startswith("5 files not read, because neither their names")
-        assert many.endswith("a.md, b.md, c.md and 2 more")
+        assert many.endswith("`a.md`, `b.md`, `c.md` and 2 more")
 
 
 # --------------------------------------------------------------------------

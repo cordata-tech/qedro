@@ -36,6 +36,7 @@ from typing import Any
 
 from . import scope as scope_module
 from . import stack as stack_module
+from . import words
 from .config import Config, Controller
 from .events import Event
 from .mark import Completeness
@@ -133,7 +134,7 @@ class Tombstone:
         if self.evidenced:
             # Not called the erasure: the event says the table was replaced.
             return f"{self.at.isoformat()} — emitted overwrite, not a drop or truncate"
-        return f"{self.at.isoformat()} — from --since, not emitted"
+        return f"{self.at.isoformat()} — from `--since`, not emitted"
 
     def earned(self) -> str:
         """The sentence a record that earns the mark ends on.
@@ -153,9 +154,9 @@ class Tombstone:
         did = [verbs[s] for s in ("DROP", "TRUNCATE", "OVERWRITE") if s in self.candidate_states]
         done = did[0] if len(did) == 1 else f"{', '.join(did[:-1])} or {did[-1]}"
         taken = (
-            "the first after --since was taken"
+            "the first after `--since` was taken"
             if self.chosen_by_since
-            else "the latest was taken, as no --since says when the erasure was requested"
+            else "the latest was taken, as no `--since` says when the erasure was requested"
         )
         preferred = (
             ", a drop or truncate in preference to an overwrite"
@@ -251,7 +252,7 @@ class Scope(scope_module.Scope):
 
     def lines(self) -> tuple[tuple[str, str], ...]:
         out = [
-            ("erased", self.dataset or "unknown"),
+            ("erased", words.code(self.dataset) if self.dataset else "unknown"),
             ("tombstone", self.tombstone.describe()),
             ("in view", f"{count(self.descendants, 'descendant')}, {self.events} events"),
         ]
@@ -262,7 +263,7 @@ class Scope(scope_module.Scope):
                 (
                     "superseded",
                     (
-                        f"--since said {self.tombstone.asserted_at.isoformat()}; the "
+                        f"`--since` said {self.tombstone.asserted_at.isoformat()}; the "
                         "emitted event is what the descendants were measured against"
                     ),
                 )
@@ -627,27 +628,27 @@ def _completeness(
 
     if tombstone.at is None:
         return completeness.degraded(
-            f"no erasure instant for {dataset} — nothing emitted a lifecycle event for it "
-            "and no --since was given, so there is nothing to measure a write against"
+            f"no erasure instant for {words.code(dataset)} — nothing emitted a lifecycle event for it "
+            "and no `--since` was given, so there is nothing to measure a write against"
         )
 
     if tombstone.ambiguous:
         completeness = completeness.degraded(
-            f"{tombstone.candidates} runs overwrote {dataset} in the window and nothing says "
+            f"{tombstone.candidates} runs overwrote {words.code(dataset)} in the window and nothing says "
             "which one carried out the erasure, so the latest was taken — on a table "
-            "rewritten on a schedule that is the last scheduled run; pass --since with "
+            "rewritten on a schedule that is the last scheduled run; pass `--since` with "
             "the date the erasure was requested"
         )
 
     if not tombstone.evidenced:
         completeness = completeness.degraded(
-            "the erasure instant came from --since rather than from an emitted lifecycle "
+            "the erasure instant came from `--since` rather than from an emitted lifecycle "
             "event, so every write below is measured against a date somebody typed"
         )
 
     if not descendants:
         return completeness.degraded(
-            f"nothing in the window read {dataset} — no descendants were found, which is "
+            f"nothing in the window read {words.code(dataset)} — no descendants were found, which is "
             "not the same as the erased data having none"
         )
 
@@ -658,7 +659,7 @@ def _completeness(
         completeness = completeness.degraded(
             f"{n} of {total} {plural(total, 'descendant', 'descendants')} "
             f"{plural(n, 'has', 'have')} not been written since the tombstone: "
-            f"{', '.join(d.dataset for d in unwritten)}"
+            f"{words.codes(d.dataset for d in unwritten)}"
         )
 
     appended = [d for d in descendants if d.how == "appended"]
@@ -667,7 +668,7 @@ def _completeness(
         completeness = completeness.degraded(
             f"{n} of {total} {plural(total, 'descendant', 'descendants')} {plural(n, 'was', 'were')} only "
             f"appended to since the tombstone, so what {plural(n, 'it', 'they')} held "
-            f"before the erasure is still there: {', '.join(d.dataset for d in appended)}"
+            f"before the erasure is still there: {words.codes(d.dataset for d in appended)}"
         )
 
     incomplete = [d for d in descendants if d.incomplete]

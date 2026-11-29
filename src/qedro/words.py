@@ -12,6 +12,8 @@ number of times anybody would remember to fix it.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 
 def count(n: int, noun: str) -> str:
     """`1 file`, `2 files`, `1,284 events`."""
@@ -29,3 +31,21 @@ def plural(n: int, singular: str, plural: str) -> str:
     the two are asked for separately.
     """
     return singular if n == 1 else plural
+
+
+def code(name: str) -> str:
+    """A name as qedro marks it in a sentence: a path, a job, a dataset, a field or a
+    flag, in backticks (#74). Markdown and JSON keep them, the console shows the name as
+    code, and the text output, the PDF and the workbook drop them with :func:`plain`."""
+    return f"`{name}`"
+
+
+def codes(names: Iterable[str]) -> str:
+    """Several names, each marked, separated by commas."""
+    return ", ".join(code(name) for name in names)
+
+
+def plain(text: str) -> str:
+    """A sentence with its backticks dropped: in a terminal and on paper a name reads
+    as itself, and a backtick would only be noise."""
+    return text.replace("`", "")

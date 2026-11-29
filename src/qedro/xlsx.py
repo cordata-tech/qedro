@@ -162,7 +162,7 @@ def _explanations(sheet: Any, record: Record) -> None:
             item.subject,
             item.field,
             item.value or "—",
-            e.text.replace("`", ""),
+            words.plain(e.text),
             e.answers.cite if e.answers else "—",
             rests or "—",
         )
@@ -395,7 +395,9 @@ def _scope(sheet: Any, record: Record) -> None:
     # sheet listed its rows itself, which is how the declared count from #6 never
     # reached the workbook while every other format printed it.
     rows = [("Source", scope.source or "unknown"), ("Window", scope.window())]
-    rows += [(label[0].upper() + label[1:], value) for label, value in scope.statement()]
+    rows += [
+        (label[0].upper() + label[1:], words.plain(value)) for label, value in scope.statement()
+    ]
     rows.append(("Vocabulary", record.vocabulary))
     if scope.domains_source():
         rows.append(("Domains", scope.domains_source()))
@@ -426,7 +428,7 @@ def _scope(sheet: Any, record: Record) -> None:
         return
 
     sheet.cell(row=row, column=2, value="This record does not claim to be a proof.").font = STRONG
-    for reason in record.completeness.reasons:
+    for reason in map(words.plain, record.completeness.reasons):
         row += 1
         sheet.cell(row=row, column=2, value=reason).alignment = WRAP
 
@@ -536,7 +538,9 @@ def _erasure_scope(sheet: Any, record: Any) -> None:
     sheet["A1"].font = TITLE
 
     rows = [("Source", scope.source or "unknown"), ("Window", scope.window())]
-    rows += [(label[0].upper() + label[1:], value) for label, value in scope.statement()]
+    rows += [
+        (label[0].upper() + label[1:], words.plain(value)) for label, value in scope.statement()
+    ]
 
     row = 3
     for label, value in rows:
@@ -555,7 +559,7 @@ def _erasure_scope(sheet: Any, record: Any) -> None:
         sheet.cell(row=row, column=2, value=_erasure_verdict(record))
         return
     sheet.cell(row=row, column=2, value="This record does not claim to be a proof.").font = STRONG
-    for reason in record.completeness.reasons:
+    for reason in map(words.plain, record.completeness.reasons):
         row += 1
         sheet.cell(row=row, column=2, value=reason).alignment = WRAP
 
@@ -722,7 +726,9 @@ def _comparison_scope(sheet: Any, comparison: Any) -> None:
     sheet["A1"].font = TITLE
 
     rows = [("Source", scope.source or "unknown"), ("Window", scope.window())]
-    rows += [(label[0].upper() + label[1:], value) for label, value in scope.statement()]
+    rows += [
+        (label[0].upper() + label[1:], words.plain(value)) for label, value in scope.statement()
+    ]
 
     row = 3
     for label, value in rows:
@@ -759,7 +765,7 @@ def _comparison_scope(sheet: Any, comparison: Any) -> None:
             row += 1
             continue
         sheet.cell(row=row, column=2, value=f"{label}: does not claim to be a proof")
-        for reason in side.reasons:
+        for reason in map(words.plain, side.reasons):
             row += 1
             sheet.cell(row=row, column=2, value=reason).alignment = WRAP
         row += 1
@@ -894,7 +900,7 @@ def _quality_scope(sheet: Any, record: QualityRecord) -> None:
     sheet["A1"].font = TITLE
 
     rows = [("Source", scope.source or "unknown"), ("Window", scope.window())]
-    rows += list(scope.statement())
+    rows += [(label, words.plain(value)) for label, value in scope.statement()]
     if scope.domains_source():
         rows.append(("Domains", scope.domains_source()))
     if scope.domains_silent:
@@ -918,7 +924,7 @@ def _quality_scope(sheet: Any, record: QualityRecord) -> None:
         return
 
     sheet.cell(row=row, column=2, value="This history does not claim to be complete.").font = STRONG
-    for reason in record.completeness.reasons:
+    for reason in map(words.plain, record.completeness.reasons):
         row += 1
         sheet.cell(row=row, column=2, value=reason).alignment = WRAP
 
@@ -1048,7 +1054,7 @@ def _provenance_scope(sheet: Any, record: ProvenanceRecord) -> None:
     sheet["A1"].font = TITLE
 
     rows = [("Source", scope.source or "unknown"), ("Window", scope.window())]
-    rows += list(scope.statement())
+    rows += [(label, words.plain(value)) for label, value in scope.statement()]
 
     row = 3
     for label, value in rows:
@@ -1068,7 +1074,7 @@ def _provenance_scope(sheet: Any, record: ProvenanceRecord) -> None:
         return
 
     sheet.cell(row=row, column=2, value="This chain does not claim to be a proof.").font = STRONG
-    for reason in record.completeness.reasons:
+    for reason in map(words.plain, record.completeness.reasons):
         row += 1
         sheet.cell(row=row, column=2, value=reason).alignment = WRAP
 
@@ -1238,7 +1244,7 @@ def _deployer_scope(sheet: Any, record: DeployerRecord) -> None:
         ("Source", scope.source or "unknown"),
         ("Window", scope.window()),
     ]
-    rows += list(scope.statement())
+    rows += [(label, words.plain(value)) for label, value in scope.statement()]
 
     row = 3
     for label, value in rows:
@@ -1258,6 +1264,6 @@ def _deployer_scope(sheet: Any, record: DeployerRecord) -> None:
         return
 
     sheet.cell(row=row, column=2, value="This view does not claim to be a proof.").font = STRONG
-    for reason in record.completeness.reasons:
+    for reason in map(words.plain, record.completeness.reasons):
         row += 1
         sheet.cell(row=row, column=2, value=reason).alignment = WRAP

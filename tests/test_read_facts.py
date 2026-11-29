@@ -141,13 +141,14 @@ class TestTheScopeStatementInTheJson:
         record = build(projection)
         rows = json.loads(render.json(record))["scope"]["statement"]
         text = render.text(record)
-        assert rows[0] == {"label": "source", "text": str(DBT)}
+        # The JSON marks the names; the text prints them without the marks (#74).
+        assert rows[0] == {"label": "source", "text": f"`{DBT}`"}
         assert rows[1]["label"] == "window"
         section = text[text.rindex("  Scope of this") :]
         positions = [section.index(f"    {row['label']} ") for row in rows]
         assert positions == sorted(positions), "the JSON's order is the text format's"
         for row in rows:
-            first_words = " ".join(row["text"].split()[:3])
+            first_words = " ".join(row["text"].replace("`", "").split()[:3])
             assert first_words in " ".join(section.split()), row
 
     def test_files_passed_over_a_guessed_domain_and_copies_each_have_a_row(self, tmp_path):

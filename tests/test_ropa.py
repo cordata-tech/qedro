@@ -616,7 +616,7 @@ class TestAJobThatReadsAndWritesNothing:
         assert out.scope.no_datasets == ("spark/execute_set_catalog_command",)
         [line] = [value for label, value in out.scope.lines() if label == "no datasets"]
         assert line.startswith("1 job not listed as an activity — it read and wrote no datasets")
-        assert line.endswith(": spark/execute_set_catalog_command")
+        assert line.endswith(": `spark/execute_set_catalog_command`")
 
     def test_it_is_still_a_job_that_was_looked_at_and_inside_the_window(self):
         out = record([event(facet=EVIDENCED), command()])
@@ -833,7 +833,7 @@ class TestReadOnlyActivitiesAreNamed:
         assert [a.key for a in out.activities] == ["acme.fraud/monitor"]
         assert out.scope.read_only == ("acme.fraud/monitor",)
         [line] = [v for k, v in out.scope.lines() if k == "read only"]
-        assert line == "1 activity read datasets and wrote none: acme.fraud/monitor"
+        assert line == "1 activity read datasets and wrote none: `acme.fraud/monitor`"
 
     def test_a_job_that_writes_is_not_named(self):
         out = record([reading("score", writes=("wh/curated.scores",))])

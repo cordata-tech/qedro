@@ -8,6 +8,18 @@ before `1.0`.
 
 ## Unreleased
 
+- **The names in a reason or a scope line are marked, as in an explanation** (#74).
+  Every reason the mark is withheld, and every line of the scope statement, now puts a
+  file path, a job, a dataset or a command-line flag in backticks, as `--explain`
+  already did. The JSON and Markdown keep them, so a reader or the console can tell
+  where a name such as `databricks-15.4-tags` ends; the text output, the PDF and the
+  workbook drop them, as they already did for explanations, and so does the command
+  line's own summary. **The reasons' wording changed**, and they are part of what a
+  sign-off covers: an approval made before this release still stands for the record
+  it was made on, and `qedro status --against` reports no activity as stale for it,
+  but a signed record written again in place with this release reads as a new
+  version, as after any change to what qedro writes. `COVERED` is unchanged.
+
 ## 0.35.0 — 2026-11-29
 
 - **Databricks' lineage table names a table as the events do**, checked against a real

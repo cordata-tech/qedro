@@ -251,7 +251,10 @@ def _scope_rows(scope: Scope) -> list[tuple[str, str]]:
     reader of the JSON — the console — shows the scope a terminal shows, worded by
     qedro, without rebuilding a sentence of its own.
     """
-    rows = [("source", scope.source or "unknown"), ("window", scope.window())]
+    # A source is one name, marked here; a comparison's is a phrase naming two,
+    # marked where it is built, and left as it is (#74).
+    source = scope.source if "`" in scope.source else words.code(scope.source)
+    rows = [("source", source if scope.source else "unknown"), ("window", scope.window())]
     rows += scope.statement()
     if scope.domains_source():
         rows.append(("domains", scope.domains_source()))
@@ -262,7 +265,8 @@ def _scope_rows(scope: Scope) -> list[tuple[str, str]]:
 
 def _scope_text(scope: Scope, *, width: int, title: str = "Scope of this record") -> list[str]:
     """Shared by every projection. The labels come from the scope itself."""
-    rows = _scope_rows(scope)
+    # The names the rows mark with backticks read as themselves in a terminal (#74).
+    rows = [(label, words.plain(value)) for label, value in _scope_rows(scope)]
     out = [f"  {title}", f"    source        {rows[0][1]}", f"    window        {rows[1][1]}"]
     # Wrapped under the value, not the label: the parents and Art. 30(1) lines
     # run far past a terminal's width otherwise.
@@ -279,7 +283,7 @@ def _verdict_text(record, earned: str, *, symbol: bool, withheld: str = "record"
         out = [f"  {earned}   {TOMBSTONE if symbol else '[complete]'}"]
     else:
         out = [f"  this {withheld} does not claim to be a proof:"] + [
-            f"    ! {reason}" for reason in record.completeness.reasons
+            f"    ! {words.plain(reason)}" for reason in record.completeness.reasons
         ]
     return out + _signoff_text(record)
 
@@ -723,7 +727,7 @@ def explanations(record: Record, *, markdown: bool = False) -> str:
         value = f": {item.value}" if item.value else ""
         cite = f" ({e.answers.cite})" if e.answers else ""
         out.append(f"    {item.field}{value}")
-        out.append(f"      {e.text.replace('`', '')}{cite}")
+        out.append(f"      {words.plain(e.text)}{cite}")
     return "\n".join(out) + "\n"
 
 
@@ -1904,7 +1908,9 @@ def _verdicts_text(comparison, *, width: int) -> list[str]:
             continue
         out += _detail(label, "does not claim to be a proof:", width=width)
         for reason in side.reasons:
-            out += [f"{INDENT}! {line}" for line in _wrap(reason, width - len(INDENT) - 2)]
+            out += [
+                f"{INDENT}! {line}" for line in _wrap(words.plain(reason), width - len(INDENT) - 2)
+            ]
     return out
 
 

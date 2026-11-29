@@ -104,9 +104,9 @@ def _events(target: str, *, symbol: bool, since: datetime | None, until: datetim
         # Nothing read and something wrong: a failure, not a quiet success
         # with an empty result.
         for reason in report.reasons():
-            print(f"  {reason}", file=sys.stderr)
+            print(f"  {words.plain(reason)}", file=sys.stderr)
         if passed := passed_over_text(report.passed_over):
-            print(f"  {passed}", file=sys.stderr)
+            print(f"  {words.plain(passed)}", file=sys.stderr)
         return 1
 
     by_type = Counter(e.event_type for e in events)
@@ -140,7 +140,7 @@ def _events(target: str, *, symbol: bool, since: datetime | None, until: datetim
     # has to say so, or the summary describes the files it read as if they
     # were everything it was pointed at (#28).
     if passed := passed_over_text(report.passed_over):
-        print(f"  {passed}")
+        print(f"  {words.plain(passed)}")
     # Not a reason either: each event is counted once, and the source held copies (#58).
     if report.duplicates:
         copies = words.count(report.duplicates, "record")
@@ -149,7 +149,7 @@ def _events(target: str, *, symbol: bool, since: datetime | None, until: datetim
     # Reasons are printed, not only counted. A reader who cannot see why the
     # mark is missing has been told nothing useful.
     for reason in completeness.reasons:
-        print(f"  ! {reason}", file=sys.stderr)
+        print(f"  ! {words.plain(reason)}", file=sys.stderr)
 
     return 0
 
@@ -197,7 +197,7 @@ def _ropa(
         # Nothing projected and something wrong reading: a failure, not an
         # empty record that looks like an answer.
         for reason in report.reasons():
-            print(f"  {reason}", file=sys.stderr)
+            print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1
 
     if view == "deployer":
@@ -249,7 +249,7 @@ def _quality(
 
     if not record.datasets and not record.unchecked and not report.clean:
         for reason in report.reasons():
-            print(f"  {reason}", file=sys.stderr)
+            print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1
 
     return _emit(record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
@@ -644,7 +644,7 @@ def _currency(
             # It is a comparison that could not be made, as `qedro ropa`
             # treats it.
             if not events:
-                problems = "; ".join(report.reasons()) or "no events in it"
+                problems = words.plain("; ".join(report.reasons())) or "no events in it"
                 raise UsageError(f"it read no events ({problems})")
             record = ropa.build(
                 events,
@@ -857,7 +857,7 @@ def _emit(
     # Reasons go to stderr even when the file was written. The run succeeded;
     # the artefact simply does not claim to be a proof.
     for reason in record.completeness.reasons:
-        print(f"  ! {reason}", file=sys.stderr)
+        print(f"  ! {words.plain(reason)}", file=sys.stderr)
     return 0
 
 

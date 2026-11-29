@@ -62,7 +62,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from . import __version__
+from . import __version__, words
 from .stack import RUNNER_KINDS, STORAGE_KINDS
 
 FONT, BOLD = "QedroVera", "QedroVeraBold"
@@ -193,7 +193,7 @@ def _verdict(record: Any, earned: str) -> list[Flowable]:
         )
         return [row, *_signoff(record)]
     out: list[Flowable] = [_p("This record does not claim to be a proof:", VERDICT)]
-    out += [_p(f"• {reason}") for reason in record.completeness.reasons]
+    out += [_p(f"• {words.plain(reason)}") for reason in record.completeness.reasons]
     return out + _signoff(record)
 
 
@@ -214,7 +214,9 @@ def _scope(
 ) -> list[Flowable]:
     """The scope statement, unconditionally, as every format prints it (#3)."""
     rows = [("Source", scope.source or "unknown"), ("Window", scope.window())]
-    rows += [(label[0].upper() + label[1:], value) for label, value in scope.statement()]
+    rows += [
+        (label[0].upper() + label[1:], words.plain(value)) for label, value in scope.statement()
+    ]
     rows += extra
     table = Table(
         [[_p(label, CELL), _p(value, CELL)] for label, value in rows],
@@ -876,7 +878,7 @@ def _asserted_row(label: str, values: tuple[str, ...], item: str) -> _Row:
 
 def _plain(text: str) -> str:
     """qedro's sentence with its backticks dropped: on paper a name reads as itself."""
-    return text.replace("`", "")
+    return words.plain(text)
 
 
 def _explained(rows: list[_Row], whys: Mapping[str, tuple[str, ...]]) -> list[_Row]:

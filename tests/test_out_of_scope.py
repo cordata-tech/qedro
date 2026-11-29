@@ -90,8 +90,9 @@ class TestContradiction:
         assert left.personal_data == (("wh/funds.holders", "data_category", "contact"),)
         assert not out.complete
         [reason] = [r for r in out.completeness.reasons if "left out" in r]
-        assert "acme.fraud/fund_prices, which touches wh/funds.holders (data_category contact)" in (
-            reason
+        assert (
+            "`acme.fraud/fund_prices`, which touches `wh/funds.holders` (data_category contact)"
+            in (reason)
         )
         # And the JSON gives each finding as fields, so a consumer parses no prose.
         payload = json.loads(render.FORMATS["json"](out))
