@@ -81,6 +81,14 @@ DBT_APPENDS = frozenset({"incremental", "snapshot"})
 #: run's use of it.
 LIFECYCLE = "lifecycleStateChange"
 
+#: Table formats that keep earlier versions of a table readable, through time travel,
+#: until they are expired or vacuumed (#75). An erasure rewrites such a table's current
+#: version; the rows stay in the versions before it, and no lineage event shows an
+#: expiry, so the record cannot say they are gone. Read from the standard `storage`
+#: facet's `storageLayer` and the `catalog` facet's `framework`, so nothing here knows
+#: which engine or catalog wrote the table.
+HISTORY = frozenset({"iceberg", "delta", "hudi"})
+
 
 @dataclass(frozen=True)
 class Tombstone:
@@ -194,6 +202,12 @@ class Descendant:
     #: What ran the job that writes it and where it lives, as the events say
     #: (#39). Who has to act on a descendant the erasure did not reach.
     stack: stack_module.Stack = field(default_factory=stack_module.Stack)
+    #: The table format, when it is one that keeps earlier versions (`HISTORY`);
+    #: empty otherwise (#75).
+    history: str = ""
+    #: The version of its parent the latest run since the tombstone read, from the
+    #: standard `version` facet on that input, when the events give one (#75).
+    read_version: str = ""
 
     @property
     def how(self) -> str:
@@ -237,6 +251,9 @@ class Scope(scope_module.Scope):
     truncated: int = 0
     depth_limit: int = DEPTH
     tombstone: Tombstone = field(default_factory=lambda: Tombstone(dataset=""))
+    #: The erased dataset and the descendants the erasure reached that keep earlier
+    #: versions, each with its format (#75).
+    history: tuple[tuple[str, str], ...] = ()
 
     OUT_OF_VIEW = (
         "This record covers datasets, not rows. It can show that a dataset descends "
@@ -290,6 +307,8 @@ class Scope(scope_module.Scope):
             unresolved.append(f"{self.truncated} stopped at the depth limit of {self.depth_limit}")
         if unresolved:
             out.append(("unresolved", "; ".join(unresolved)))
+        if self.history:
+            out.append(("history", _history_text(self.history)))
         return tuple(out)
 
 
@@ -304,6 +323,8 @@ class Record:
     scope: Scope = field(default_factory=Scope)
     completeness: Completeness = field(default_factory=Completeness)
     generated_from: str = ""
+    #: The erased dataset's table format, when it keeps earlier versions (#75).
+    history: str = ""
     #: Where the erased dataset lives, as any event naming it says (#39).
     stored_in: str = ""
     stored_in_kind: str = ""
@@ -456,12 +477,22 @@ def build(
     descendants = tuple(
         sorted(
             (
-                _measure(d, events, tombstone, stack_module.of(events, d.dataset, labels, kinds))
+                replace(
+                    measured,
+                    history=_history(events, measured.dataset),
+                    read_version=_read_version(events, measured, tombstone),
+                )
                 for d in found.values()
+                for measured in [
+                    _measure(
+                        d, events, tombstone, stack_module.of(events, d.dataset, labels, kinds)
+                    )
+                ]
             ),
             key=lambda d: (d.depth, d.dataset),
         )
     )
+    history = _history(events, dataset)
     scope = _scope(
         descendants,
         dataset=dataset,
@@ -473,7 +504,10 @@ def build(
         until=until,
         depth=depth,
     )
-    scope = replace(scope, read=read_facts(report, events))
+    kept = ([(dataset, history)] if history else []) + [
+        (d.dataset, d.history) for d in descendants if d.history and d.reached
+    ]
+    scope = replace(scope, read=read_facts(report, events), history=tuple(kept))
     return Record(
         controller=config.controller,
         dataset=dataset,
@@ -484,8 +518,59 @@ def build(
             descendants, dataset=dataset, tombstone=tombstone, scope=scope, report=report
         ),
         generated_from=report.origin if report else "",
+        history=history,
         stored_in=(where := stack_module.where(events, dataset, labels)),
         stored_in_kind=kinds.get(where, ""),
+    )
+
+
+def _history(events: Sequence[Event], key: str) -> str:
+    """The table format of *key* when any event says it keeps history, or ""."""
+    for event in events:
+        for dataset in (*event.inputs, *event.outputs):
+            if dataset.key != key:
+                continue
+            for facet, field_name in (("storage", "storageLayer"), ("catalog", "framework")):
+                said = dataset.facets.get(facet)
+                value = said.get(field_name) if isinstance(said, dict) else None
+                if isinstance(value, str) and value.lower() in HISTORY:
+                    return value.lower()
+    return ""
+
+
+def _read_version(events: Sequence[Event], descendant: Descendant, tombstone: Tombstone) -> str:
+    """The version of its parent the latest completed run since the tombstone read."""
+    if tombstone.at is None:
+        return ""
+    latest: tuple[datetime, str] | None = None
+    for event in events:
+        if event.event_type != "COMPLETE" or event.event_time is None:
+            continue
+        when = utc(event.event_time)
+        if when <= tombstone.at or not any(o.key == descendant.dataset for o in event.outputs):
+            continue
+        for source in event.inputs:
+            facet = source.facets.get("version")
+            version = facet.get("datasetVersion") if isinstance(facet, dict) else None
+            if (
+                source.key == descendant.parent
+                and isinstance(version, str)
+                and version
+                and (latest is None or when >= latest[0])
+            ):
+                latest = (when, version)
+    return latest[1] if latest else ""
+
+
+def _history_text(kept: Sequence[tuple[str, str]]) -> str:
+    """The datasets that keep earlier versions, for the scope line and the reason."""
+    n = len(kept)
+    formats = ", ".join(sorted({fmt for _, fmt in kept}))
+    return (
+        f"{n} {plural(n, 'dataset keeps', 'datasets keep')} earlier versions readable "
+        f"({formats}): {words.codes(key for key, _ in kept)} — rewritten in "
+        f"{plural(n, 'its', 'their')} current version, and the erased rows may still be in "
+        "a version from before the erasure until it is expired"
     )
 
 
@@ -678,6 +763,12 @@ def _completeness(
             f"{n} {plural(n, 'descendant was', 'descendants were')} written by a run that "
             f"started after the tombstone and never reported completion — "
             f"{plural(n, 'it', 'they')} may or may not have been written"
+        )
+
+    if scope.history:
+        completeness = completeness.degraded(
+            f"{_history_text(scope.history)}; no lineage event shows an expiry, so the "
+            "record cannot say the erased rows are gone from them"
         )
 
     if scope.truncated:

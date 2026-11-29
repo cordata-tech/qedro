@@ -8,6 +8,18 @@ before `1.0`.
 
 ## Unreleased
 
+- **An erasure record no longer calls a table that keeps its history reached as if its
+  history were gone** (#75). Iceberg, Delta and Hudi keep earlier versions readable
+  until they are expired, and a real Iceberg capture showed an erased customer still
+  readable in the snapshot before the delete, with no lineage event showing the expiry
+  that later removed it. Where the standard `storage` or `catalog` facet says a dataset
+  is one of those formats, the erasure record names it on a new `history` line and
+  withholds the mark with a reason, for the erased table and each reached descendant
+  alike; the JSON gains `history` on the record, each descendant and the scope, and
+  `read_version`, the version a descendant's latest rewrite read. **Erasure records over
+  such tables that earned the mark no longer do.** The fields a sign-off covers are
+  unchanged, apart from the new reason in `reasons`.
+
 ## 0.36.0 — 2026-11-29
 
 - **Spark writing Iceberg tables through a REST catalog is tested against a real

@@ -706,3 +706,189 @@ class TestARealEmitterSaysItRebuilt:
             since=datetime(2026, 10, 1, tzinfo=UTC),
         )
         assert {d.how for d in out.descendants} == {"written"}
+
+
+def kept(
+    name, *, reads=(), writes=(), day=1, layer="iceberg", via="storage", lifecycle="", version=""
+):
+    """An event whose datasets say, through a standard facet, that they keep history.
+
+    `via` names the facet: `storage` (`storageLayer`) or `catalog` (`framework`).
+    `version` puts the standard `version` facet, the snapshot read, on each input.
+    """
+
+    def side(keys, *, inputs):
+        out = []
+        for key in keys:
+            namespace, _, table = key.partition("/")
+            facets: dict = {}
+            if layer:
+                facets["storage" if via == "storage" else "catalog"] = (
+                    {"storageLayer": layer, "fileFormat": "parquet"}
+                    if via == "storage"
+                    else {"framework": layer, "type": "rest", "name": "lake"}
+                )
+            if lifecycle and not inputs:
+                facets["lifecycleStateChange"] = {"lifecycleStateChange": lifecycle}
+            if version and inputs:
+                facets["version"] = {"datasetVersion": version}
+            out.append({"namespace": namespace, "name": table, "facets": facets})
+        return out
+
+    parsed = parse_event(
+        {
+            "eventType": "COMPLETE",
+            "eventTime": at(day).isoformat(),
+            "run": {"runId": f"{name}-{day}"},
+            "job": {"namespace": "spark", "name": name},
+            "inputs": side(reads, inputs=True),
+            "outputs": side(writes, inputs=False),
+        }
+    )
+    assert parsed is not None
+    return parsed
+
+
+class TestATableThatKeepsItsHistory:
+    """cordata-tech/qedro#75: an Iceberg, Delta or Hudi table keeps earlier versions
+    readable until they are expired, and no lineage event shows an expiry.
+
+    So a dataset whose standard `storage` or `catalog` facet says it keeps history is
+    rewritten only in its current version as far as the events can show, and the
+    mark is withheld with a reason naming it, the erased table and each descendant
+    alike. Whether its older versions still hold the erased rows needs the table's
+    own metadata, which is the next step of #75.
+    """
+
+    DAILY = "wh/crm_curated.contacts"
+
+    def test_a_descendant_that_keeps_history_withholds_the_mark(self):
+        events = [
+            event("drop", writes=[ERASED], day=5, lifecycle="DROP"),
+            kept("curate", reads=[ERASED], writes=[self.DAILY], day=10, lifecycle="OVERWRITE"),
+        ]
+        out = record(events)
+        [daily] = out.descendants
+        # Rewritten in its current version: reached, as far as the events show.
+        assert (daily.reached, daily.history) == (True, "iceberg")
+        assert not out.complete
+        [reason] = [r for r in out.completeness.reasons if "earlier versions" in r]
+        assert f"`{self.DAILY}`" in reason
+        assert "no lineage event shows" in reason
+
+    def test_the_erased_table_itself_keeps_its_history_too(self):
+        events = [
+            kept("drop", writes=[ERASED], day=5, lifecycle="OVERWRITE"),
+            *chain(),
+            event("curate", reads=[ERASED], writes=["wh/crm_curated.contacts"], day=10,
+                  lifecycle="OVERWRITE"),
+        ]  # fmt: skip
+        out = record(events)
+        assert out.history == "iceberg"
+        [reason] = [r for r in out.completeness.reasons if "earlier versions" in r]
+        assert f"`{ERASED}`" in reason
+
+    def test_without_history_the_mark_stands_as_before(self):
+        events = [
+            event("drop", writes=[ERASED], day=5, lifecycle="DROP"),
+            event("curate", reads=[ERASED], writes=[self.DAILY], day=10, lifecycle="OVERWRITE"),
+        ]
+        out = record(events)
+        assert out.complete
+        assert out.history == "" and out.descendants[0].history == ""
+
+    @pytest.mark.parametrize(("layer", "via"), [("delta", "catalog"), ("hudi", "storage"),
+                                                ("Iceberg", "storage")])  # fmt: skip
+    def test_delta_and_hudi_and_either_facet_count(self, layer, via):
+        events = [
+            event("drop", writes=[ERASED], day=5, lifecycle="DROP"),
+            kept("curate", reads=[ERASED], writes=[self.DAILY], day=10, layer=layer, via=via,
+                 lifecycle="OVERWRITE"),
+        ]  # fmt: skip
+        assert record(events).descendants[0].history == layer.lower()
+
+    def test_a_format_that_keeps_no_history_does_not_count(self):
+        events = [
+            event("drop", writes=[ERASED], day=5, lifecycle="DROP"),
+            kept("curate", reads=[ERASED], writes=[self.DAILY], day=10, layer="parquet",
+                 lifecycle="OVERWRITE"),
+        ]  # fmt: skip
+        assert record(events).complete
+
+    def test_the_json_carries_the_format_and_the_version_read(self):
+        import json
+
+        from qedro import render
+
+        events = [
+            kept("drop", writes=[ERASED], day=5, lifecycle="OVERWRITE"),
+            kept("curate", reads=[ERASED], writes=[self.DAILY], day=10, lifecycle="OVERWRITE",
+                 version="42"),
+        ]  # fmt: skip
+        document = json.loads(render.FORMATS["json"](record(events)))
+        assert document["history"] == "iceberg"
+        [daily] = document["descendants"]
+        assert (daily["history"], daily["read_version"], daily["reached"]) == (
+            "iceberg",
+            "42",
+            True,
+        )
+        assert document["scope"]["history"] == [
+            {"dataset": ERASED, "format": "iceberg"},
+            {"dataset": self.DAILY, "format": "iceberg"},
+        ]
+
+    def test_the_version_a_rebuild_read_is_kept(self):
+        events = [
+            event("drop", writes=[ERASED], day=5, lifecycle="DROP"),
+            kept("curate", reads=[ERASED], writes=[self.DAILY], day=10, lifecycle="OVERWRITE",
+                 version="6102581018655028889"),
+        ]  # fmt: skip
+        assert record(events).descendants[0].read_version == "6102581018655028889"
+
+    @pytest.mark.parametrize("fmt", ["text", "markdown", "json", "pdf", "xlsx"])
+    def test_every_format_says_so(self, fmt):
+        from qedro import render
+
+        events = [
+            event("drop", writes=[ERASED], day=5, lifecycle="DROP"),
+            kept("curate", reads=[ERASED], writes=[self.DAILY], day=10, lifecycle="OVERWRITE"),
+        ]
+        out = as_text(render.FORMATS[fmt](record(events))).replace("`", "")
+        assert "keep earlier versions" in out or "keeps earlier versions" in out
+
+
+class TestAnErasureOnARealIcebergTable:
+    """`tests/fixtures/spark-iceberg-erasure`: a `DELETE` on an Iceberg table, the
+    descendant rebuilt from it, and the older snapshots expired (#75)."""
+
+    ORDERS = "http://iceberg-rest:8181/acme.orders"
+    DAILY = "http://iceberg-rest:8181/acme.orders_daily"
+
+    def built(self):
+        from qedro.sources import read_dir
+
+        events, report = read_dir(Path("tests/fixtures/spark-iceberg-erasure"))
+        assert report.clean, report.reasons()
+        # The DELETE carries no lifecycle facet, so its instant is given, as a
+        # partner would give it: the delete's own completion.
+        [deleted] = [e for e in events if e.job.name.endswith("replace_data.lake_acme_orders")
+                     and e.event_type == "COMPLETE"]  # fmt: skip
+        return erasure.build(events, dataset=self.ORDERS, config=config.parse(CONTROLLER),
+                             since=deleted.event_time, report=report)  # fmt: skip
+
+    def test_both_tables_are_recognised_as_keeping_history(self):
+        out = self.built()
+        assert out.history == "iceberg"
+        assert [(d.dataset, d.history) for d in out.descendants] == [(self.DAILY, "iceberg")]
+
+    def test_the_mark_is_withheld_naming_both(self):
+        out = self.built()
+        [reason] = [r for r in out.completeness.reasons if "earlier versions" in r]
+        assert f"`{self.ORDERS}`" in reason and f"`{self.DAILY}`" in reason
+
+    def test_the_rebuild_read_the_post_delete_snapshot(self):
+        out = self.built()
+        [daily] = out.descendants
+        assert daily.reached
+        assert daily.read_version  # the snapshot the rebuild read, from the input's facet

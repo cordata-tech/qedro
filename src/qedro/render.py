@@ -1383,6 +1383,8 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
     payload = {
         "qedro": _document("erasure"),
         "dataset": record.dataset,
+        # Its table format when it keeps earlier versions (#75), else `null`.
+        "history": record.history or None,
         "stored_in": record.stored_in or None,
         "stored_in_kind": record.stored_in_kind or None,
         "tombstone": {
@@ -1426,6 +1428,11 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
                 "incomplete_runs": d.incomplete,
                 "truncated": d.truncated,
                 "reached": d.reached,
+                # Beside what a sign-off covers (#75): the table format when it keeps
+                # earlier versions, and the version of its parent its latest rewrite
+                # read, from the input's `version` facet; `null` where none is said.
+                "history": d.history or None,
+                "read_version": d.read_version or None,
             }
             for d in record.descendants
         ],
@@ -1437,6 +1444,9 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             },
             "events": record.scope.events,
             "descendants": record.scope.descendants,
+            # Every dataset the record counts as rewritten in its current version
+            # only, because its format keeps earlier ones (#75).
+            "history": [{"dataset": key, "format": fmt} for key, fmt in record.scope.history],
             "rebuilt": record.scope.rebuilt,
             "written": record.scope.written,
             "appended": record.scope.appended,

@@ -54,6 +54,20 @@ and then the descendant is counted as **written**, with a line saying how it was
 written was not reported. dbt does not report `--full-refresh`, so a full refresh of an
 incremental model reads as an append, which errs toward withholding.
 
+**A table that keeps its history still holds what was erased from it.** Iceberg, Delta
+and Hudi tables keep earlier versions readable, through time travel, until they are
+expired or vacuumed. A delete or a rewrite changes the current version; the rows stay in
+the versions before it. A capture on Iceberg (`tests/fixtures/spark-iceberg-erasure`,
+#75) showed a deleted customer gone from the current snapshot and still readable in
+the one before, until `expire_snapshots` ran, and that expiry sent no lineage that says
+so. So where an event's standard `storage` facet (`storageLayer`) or `catalog` facet
+(`framework`) says a dataset is one of those formats, qedro counts it as rewritten in
+its current version only, names it on a `history` line, and withholds the mark with a
+reason naming it, the erased table and each descendant alike. Whether the older
+versions are gone can only be read from the table's own metadata, which is the next
+step of #75. A `DELETE` on such a table sends no `lifecycleStateChange`, so its instant
+comes from `--since`.
+
 The demo's erasure is a straight chain, so it shows two of those states. The tree at
 the top of this page is the same projection run against `docs/examples/erasure`, a
 small set of events that branches and shows all of them; `--out erasure.pdf` draws it.
