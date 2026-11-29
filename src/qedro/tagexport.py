@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import supplied
 from .errors import ConfigError
 
 #: Files in a directory that hold rows; Spark writes `part-….json`.
@@ -90,27 +91,14 @@ def load(paths: Sequence[str]) -> TagExport | None:
         return None
     tags: list[ExportedTag] = []
     no_value = 0
-    for path in paths:
-        for file in _files(Path(path)):
-            for number, row in _rows(file):
-                tag = _tag(row, file, number)
-                if tag is None:
-                    no_value += 1
-                else:
-                    tags.append(tag)
-    return TagExport(origin=", ".join(paths), tags=tuple(tags), no_value=no_value)
-
-
-def _files(path: Path) -> list[Path]:
-    if path.is_file():
-        return [path]
-    if path.is_dir():
-        return sorted(
-            p
-            for p in path.iterdir()
-            if p.is_file() and p.suffix in SUFFIXES and not p.name.startswith(("_", "."))
-        )
-    raise ConfigError(f"{path}: no such tag export")
+    for file in supplied.files(paths, SUFFIXES, what="tag export"):
+        for number, row in _rows(file):
+            tag = _tag(row, file, number)
+            if tag is None:
+                no_value += 1
+            else:
+                tags.append(tag)
+    return TagExport(origin=supplied.origin(paths), tags=tuple(tags), no_value=no_value)
 
 
 def _rows(file: Path) -> Iterable[tuple[int, Any]]:

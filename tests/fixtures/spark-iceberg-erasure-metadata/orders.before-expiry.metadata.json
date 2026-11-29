@@ -1,0 +1,150 @@
+{
+  "current-schema-id": 0,
+  "current-snapshot-id": 5501709749978610945,
+  "default-sort-order-id": 0,
+  "default-spec-id": 0,
+  "format-version": 2,
+  "last-column-id": 4,
+  "last-partition-id": 999,
+  "last-sequence-number": 2,
+  "last-updated-ms": 1795983072655,
+  "location": "s3://warehouse/acme/orders",
+  "metadata-log": [
+    {
+      "metadata-file": "s3://warehouse/acme/orders/metadata/00000-1b28bc26-569b-433d-914c-2d0cc8ea35b0.metadata.json",
+      "timestamp-ms": 1795983069316
+    }
+  ],
+  "partition-specs": [
+    {
+      "fields": [],
+      "spec-id": 0
+    }
+  ],
+  "partition-statistics": [],
+  "properties": {
+    "created-at": "2026-11-29T20:11:05.967824138Z",
+    "owner": "root",
+    "write.parquet.compression-codec": "zstd"
+  },
+  "refs": {
+    "main": {
+      "snapshot-id": 5501709749978610945,
+      "type": "branch"
+    }
+  },
+  "schemas": [
+    {
+      "fields": [
+        {
+          "id": 1,
+          "name": "order_id",
+          "required": false,
+          "type": "int"
+        },
+        {
+          "id": 2,
+          "name": "customer_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "id": 3,
+          "name": "day",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "id": 4,
+          "name": "amount",
+          "required": false,
+          "type": "double"
+        }
+      ],
+      "schema-id": 0,
+      "type": "struct"
+    }
+  ],
+  "snapshot-log": [
+    {
+      "snapshot-id": 3842200283422314682,
+      "timestamp-ms": 1795983069316
+    },
+    {
+      "snapshot-id": 5501709749978610945,
+      "timestamp-ms": 1795983072655
+    }
+  ],
+  "snapshots": [
+    {
+      "manifest-list": "s3://warehouse/acme/orders/metadata/snap-3842200283422314682-1-054e4d04-57e4-41fb-917a-abbba90447f3.avro",
+      "schema-id": 0,
+      "sequence-number": 1,
+      "snapshot-id": 3842200283422314682,
+      "summary": {
+        "added-data-files": "2",
+        "added-files-size": "2465",
+        "added-records": "3",
+        "app-id": "local-1795983062026",
+        "app-name": "acme-erasure",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "1",
+        "manifests-kept": "0",
+        "manifests-replaced": "0",
+        "operation": "overwrite",
+        "spark.app.id": "local-1795983062026",
+        "total-data-files": "2",
+        "total-delete-files": "0",
+        "total-equality-deletes": "0",
+        "total-files-size": "2465",
+        "total-position-deletes": "0",
+        "total-records": "3"
+      },
+      "timestamp-ms": 1795983069316
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders/metadata/snap-5501709749978610945-1-34596537-032e-44ab-983e-d09cf04a2573.avro",
+      "parent-snapshot-id": 3842200283422314682,
+      "schema-id": 0,
+      "sequence-number": 2,
+      "snapshot-id": 5501709749978610945,
+      "summary": {
+        "added-data-files": "1",
+        "added-files-size": "1237",
+        "added-records": "1",
+        "app-id": "local-1795983062026",
+        "app-name": "acme-erasure",
+        "changed-partition-count": "1",
+        "deleted-data-files": "1",
+        "deleted-records": "2",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "2",
+        "manifests-kept": "0",
+        "manifests-replaced": "1",
+        "operation": "overwrite",
+        "removed-files-size": "1228",
+        "spark.app.id": "local-1795983062026",
+        "total-data-files": "2",
+        "total-delete-files": "0",
+        "total-equality-deletes": "0",
+        "total-files-size": "2474",
+        "total-position-deletes": "0",
+        "total-records": "2"
+      },
+      "timestamp-ms": 1795983072655
+    }
+  ],
+  "sort-orders": [
+    {
+      "fields": [],
+      "order-id": 0
+    }
+  ],
+  "statistics": [],
+  "table-uuid": "70de66bc-2fd3-4052-857a-39151180371d"
+}

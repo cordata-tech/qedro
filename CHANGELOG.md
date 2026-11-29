@@ -8,6 +8,19 @@ before `1.0`.
 
 ## Unreleased
 
+- **An Iceberg table's own metadata says whether its history still holds what was
+  erased**: `qedro erasure --table-metadata <path>` (#75). The table's current
+  `metadata.json`, as the catalog's own tools give it, a file or a directory and
+  repeatable, is matched to a dataset by `location`; qedro reads no catalog. A table that
+  keeps history and whose kept snapshots were all committed after the erasure no longer
+  withholds the mark; one still keeping an older snapshot withholds it, naming the
+  snapshot, when it was committed and the branch or tag that keeps it. A snapshot is
+  measured against the start of the run that erased the table or first rewrote the
+  descendant, or the `--since` instant. The scope gains a `table metadata` line per
+  table, naming the file and its `last-updated-ms`, and the JSON `scope.table_metadata`
+  and `scope.table_metadata_unmatched`. What the tag export and this share, where a
+  document is and how a path names it, is now one module, `supplied`.
+
 - **An erasure record no longer calls a table that keeps its history reached as if its
   history were gone** (#75). Iceberg, Delta and Hudi keep earlier versions readable
   until they are expired, and a real Iceberg capture showed an erased customer still

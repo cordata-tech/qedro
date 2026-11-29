@@ -36,13 +36,14 @@ from typing import Any
 
 from . import scope as scope_module
 from . import stack as stack_module
-from . import words
+from . import tablemetadata, words
 from .config import Config, Controller
 from .events import Event
 from .mark import Completeness
 from .ropa import Provenance
 from .signoff import Standing
 from .sources import ReadReport, read_facts, utc
+from .tablemetadata import TableMetadata
 from .words import count, plural
 
 #: How far downstream to walk before stopping and saying so. The same default as
@@ -238,6 +239,24 @@ class Descendant:
 
 
 @dataclass(frozen=True)
+class HistoryCheck:
+    """What a table's own metadata says its history still holds (#75)."""
+
+    dataset: str
+    file: str
+    #: The table as of this moment: the metadata's `last-updated-ms`.
+    updated: datetime
+    #: What the kept snapshots are measured against, and what that moment is: the
+    #: start of the run that erased the table or first rewrote the descendant, or
+    #: the `--since` instant. A snapshot committed before it is from before.
+    boundary: datetime
+    boundary_from: str
+    #: Snapshots the table still keeps from before that boundary, each with when it
+    #: was committed and the branches or tags that reference it.
+    kept_before: tuple[tuple[str, datetime, tuple[str, ...]], ...] = ()
+
+
+@dataclass(frozen=True)
 class Scope(scope_module.Scope):
     """What the erasure run looked at, and what it could never have looked at."""
 
@@ -252,8 +271,12 @@ class Scope(scope_module.Scope):
     depth_limit: int = DEPTH
     tombstone: Tombstone = field(default_factory=lambda: Tombstone(dataset=""))
     #: The erased dataset and the descendants the erasure reached that keep earlier
-    #: versions, each with its format (#75).
+    #: versions, each with its format, and no metadata to check them against (#75).
     history: tuple[tuple[str, str], ...] = ()
+    #: Those checked against their table's metadata, and the metadata files given
+    #: that no dataset in the events is at (#75).
+    history_checked: tuple[HistoryCheck, ...] = ()
+    metadata_unmatched: tuple[str, ...] = ()
 
     OUT_OF_VIEW = (
         "This record covers datasets, not rows. It can show that a dataset descends "
@@ -309,6 +332,20 @@ class Scope(scope_module.Scope):
             out.append(("unresolved", "; ".join(unresolved)))
         if self.history:
             out.append(("history", _history_text(self.history)))
+        for check in self.history_checked:
+            out.append(("table metadata", _check_text(check)))
+        if self.metadata_unmatched:
+            n = len(self.metadata_unmatched)
+            out.append(
+                (
+                    "table metadata",
+                    (
+                        f"{words.codes(self.metadata_unmatched)} {plural(n, 'is', 'are')} the "
+                        f"metadata of {plural(n, 'a table', 'tables')} no dataset in the events "
+                        "is stored at, so not used"
+                    ),
+                )
+            )
         return tuple(out)
 
 
@@ -438,8 +475,13 @@ def build(
     since: datetime | None = None,
     until: datetime | None = None,
     depth: int = DEPTH,
+    tables: Sequence[TableMetadata] = (),
 ) -> Record:
-    """Walk forwards from *dataset* through everything derived from it."""
+    """Walk forwards from *dataset* through everything derived from it.
+
+    *tables* is Iceberg table metadata a user handed qedro (#75), which says whether
+    a table that keeps history still keeps a snapshot from before the erasure.
+    """
     events = list(events)
     tombstone = find_tombstone(events, dataset, since=since)
 
@@ -507,7 +549,24 @@ def build(
     kept = ([(dataset, history)] if history else []) + [
         (d.dataset, d.history) for d in descendants if d.history and d.reached
     ]
-    scope = replace(scope, read=read_facts(report, events), history=tuple(kept))
+    locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
+    checked: list[HistoryCheck] = []
+    unchecked: list[tuple[str, str]] = []
+    for key, fmt in kept:
+        table = tablemetadata.located(tables, locations.get(key, "")) if fmt == "iceberg" else None
+        if table is None or tombstone.at is None:
+            unchecked.append((key, fmt))
+        else:
+            at, what = _boundary(events, key, tombstone, erased=key == dataset)
+            checked.append(_check(table, key, at, what))
+    stored = {location.rstrip("/") for location in locations.values()}
+    scope = replace(
+        scope,
+        read=read_facts(report, events),
+        history=tuple(unchecked),
+        history_checked=tuple(checked),
+        metadata_unmatched=tuple(t.file for t in tables if t.location.rstrip("/") not in stored),
+    )
     return Record(
         controller=config.controller,
         dataset=dataset,
@@ -560,6 +619,88 @@ def _read_version(events: Sequence[Event], descendant: Descendant, tombstone: To
             ):
                 latest = (when, version)
     return latest[1] if latest else ""
+
+
+def _check(table: TableMetadata, key: str, boundary: datetime, boundary_from: str) -> HistoryCheck:
+    """Which snapshots *table* keeps from before *boundary*.
+
+    The boundary is a moment, not a snapshot the lineage names: openlineage-spark
+    1.55.0 reports, on an `overwrite_by_expression` write, the version the table had
+    before the write, so the first version reported after an erasure can be the very
+    snapshot from before it. An engine commits a snapshot between its run's start and
+    its completion, so every snapshot committed before the run started is from before
+    it, whatever any event says.
+    """
+    return HistoryCheck(
+        dataset=key,
+        file=table.file,
+        updated=table.updated,
+        boundary=boundary,
+        boundary_from=boundary_from,
+        kept_before=tuple(
+            (s.id, s.committed, table.refs_to(s.id))
+            for s in sorted(table.snapshots, key=lambda s: s.committed)
+            if s.committed < boundary
+        ),
+    )
+
+
+def _run_start(events: Sequence[Event], run: str) -> datetime | None:
+    times = [utc(e.event_time) for e in events if e.run.run_id == run and e.event_time]
+    return min(times, default=None)
+
+
+def _boundary(
+    events: Sequence[Event], key: str, tombstone: Tombstone, *, erased: bool
+) -> tuple[datetime, str]:
+    """The moment *key*'s snapshots are measured against, and what it is.
+
+    The erased table: the start of the run that erased it, or the `--since` instant,
+    which is when the erasure was asked for. A descendant: the start of its first
+    completed write after the erasure, since a snapshot written between the erasure
+    and that rewrite was still built from what the erasure removed.
+    """
+    assert tombstone.at is not None
+    at = tombstone.at
+    if erased and not tombstone.evidenced:
+        return at, "`--since`"
+    candidates = sorted(
+        (utc(e.event_time), e.run.run_id)
+        for e in events
+        if e.event_type == "COMPLETE"
+        and e.event_time is not None
+        and any(o.key == key for o in e.outputs)
+        and (utc(e.event_time) == at if erased else utc(e.event_time) > at)
+    )
+    for _, run in candidates:
+        started = _run_start(events, run) if run else None
+        if started is not None:
+            return (
+                started,
+                "the start of the erasure's run"
+                if erased
+                else "the start of its first rewrite since",
+            )
+    return at, "the erasure instant"
+
+
+def _check_text(check: HistoryCheck) -> str:
+    """One checked table, for the scope line and the reason."""
+    said = f"{words.code(check.file)}, as of {check.updated.isoformat()}"
+    before = f"from before {check.boundary_from}, {check.boundary.isoformat()}"
+    if not check.kept_before:
+        return f"{said}: {words.code(check.dataset)} keeps no snapshot {before}"
+    n = len(check.kept_before)
+    snapshots = "; ".join(
+        f"{words.code(snapshot)} committed {committed.isoformat()}"
+        + (f", kept by {words.codes(refs)}" if refs else "")
+        for snapshot, committed, refs in check.kept_before
+    )
+    return (
+        f"{said}: {words.code(check.dataset)} still keeps {n} "
+        f"{plural(n, 'snapshot', 'snapshots')} {before}, readable through time travel: "
+        f"{snapshots}"
+    )
 
 
 def _history_text(kept: Sequence[tuple[str, str]]) -> str:
@@ -764,6 +905,14 @@ def _completeness(
             f"started after the tombstone and never reported completion — "
             f"{plural(n, 'it', 'they')} may or may not have been written"
         )
+
+    for check in scope.history_checked:
+        if check.kept_before:
+            completeness = completeness.degraded(
+                f"{_check_text(check)} — the erased rows may be in "
+                f"{plural(len(check.kept_before), 'it', 'them')} until "
+                f"{plural(len(check.kept_before), 'it is', 'they are')} expired"
+            )
 
     if scope.history:
         completeness = completeness.degraded(

@@ -1447,6 +1447,24 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             # Every dataset the record counts as rewritten in its current version
             # only, because its format keeps earlier ones (#75).
             "history": [{"dataset": key, "format": fmt} for key, fmt in record.scope.history],
+            # Each table checked against the metadata a user handed qedro (#75): the
+            # file, the moment it describes, what the snapshots are measured against,
+            # and every snapshot kept from before it with the refs that keep it.
+            "table_metadata": [
+                {
+                    "dataset": c.dataset,
+                    "file": c.file,
+                    "updated": _when(c.updated),
+                    "boundary": _when(c.boundary),
+                    "boundary_from": c.boundary_from,
+                    "kept_before": [
+                        {"snapshot": snapshot, "committed": _when(committed), "refs": list(refs)}
+                        for snapshot, committed, refs in c.kept_before
+                    ],
+                }
+                for c in record.scope.history_checked
+            ],
+            "table_metadata_unmatched": list(record.scope.metadata_unmatched),
             "rebuilt": record.scope.rebuilt,
             "written": record.scope.written,
             "appended": record.scope.appended,

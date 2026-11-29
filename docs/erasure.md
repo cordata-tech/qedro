@@ -63,10 +63,32 @@ the one before, until `expire_snapshots` ran, and that expiry sent no lineage th
 so. So where an event's standard `storage` facet (`storageLayer`) or `catalog` facet
 (`framework`) says a dataset is one of those formats, qedro counts it as rewritten in
 its current version only, names it on a `history` line, and withholds the mark with a
-reason naming it, the erased table and each descendant alike. Whether the older
-versions are gone can only be read from the table's own metadata, which is the next
-step of #75. A `DELETE` on such a table sends no `lifecycleStateChange`, so its instant
-comes from `--since`.
+reason naming it, the erased table and each descendant alike. A `DELETE` on such a
+table sends no `lifecycleStateChange`, so its instant comes from `--since`.
+
+**An Iceberg table's own metadata settles it.** Its current `metadata.json`, which the
+catalog's own tools give, lists every snapshot the table still keeps and when each was
+committed. Handed to qedro with `--table-metadata` (a file, or a directory of them, and
+repeatable), it is matched to a dataset by the table's `location`, and qedro reads
+nothing else: no catalog, no bucket listing. A table whose kept snapshots were all
+committed after the erasure reached it in its history too, and no longer withholds the
+mark; one that still keeps an older snapshot withholds it, naming the snapshot, when it
+was committed and any branch or tag that keeps it alive. "After" is measured against the
+start of the run that erased the table, or the `--since` instant, and for a descendant
+the start of its first rewrite since, because a snapshot is committed while its run is
+running and some writes report the version from before they wrote. The record names the
+file and the moment it describes, its `last-updated-ms`:
+
+```console
+$ qedro erasure lineage/ --dataset acme.orders --since 2026-11-29T20:11:12Z \
+    --table-metadata orders.metadata.json
+    table metadata orders.metadata.json, as of 2026-11-29T20:11:13.525000+00:00:
+                  http://iceberg-rest:8181/acme.orders keeps no snapshot from before
+                  --since, 2026-11-29T20:11:12+00:00
+```
+
+Delta and Hudi keep their history differently, and stay withheld until something reads
+it.
 
 The demo's erasure is a straight chain, so it shows two of those states. The tree at
 the top of this page is the same projection run against `docs/examples/erasure`, a

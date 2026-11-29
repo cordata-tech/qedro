@@ -36,6 +36,7 @@ from . import (
     ropa,
     signoff,
     staleness,
+    tablemetadata,
     tagexport,
     vocabulary,
     words,
@@ -314,9 +315,12 @@ def _erasure(
     fmt: str | None,
     out: str | None,
     signoff_path: str | None = None,
+    metadata_paths: Sequence[str] = (),
 ) -> int:
     fmt = _format(fmt, out)
     settings = config_module.load(config_module.find(config_path))
+    # Read before the events, as a config is: a broken file fails at once (#75).
+    tables = tablemetadata.load(metadata_paths)
 
     # Everything up to --until, not from --since on: what descends from the erased
     # dataset is known from runs before the erasure, and one nothing wrote since is
@@ -349,6 +353,7 @@ def _erasure(
         since=since,
         until=until,
         depth=depth,
+        tables=tables,
     )
     return _emit(record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
 
@@ -1100,6 +1105,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     erasure_cmd.add_argument("--out", help="write to this file instead of standard output")
     erasure_cmd.add_argument(
+        "--table-metadata",
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="an Iceberg table's current metadata.json, as the catalog's tools give it, or a "
+        "directory of them; may be repeated. Says whether a table that keeps history still "
+        "keeps a snapshot from before the erasure",
+    )
+    erasure_cmd.add_argument(
         "--signoff",
         metavar="FILE",
         help="print where this record stands against a sign-off file `qedro sign` wrote",
@@ -1268,6 +1282,7 @@ def main(argv: list[str] | None = None) -> int:
                 fmt=args.fmt,
                 out=args.out,
                 signoff_path=args.signoff,
+                metadata_paths=args.table_metadata,
             )
         if args.command == "demo":
             return _demo(args.directory)

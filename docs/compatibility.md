@@ -51,6 +51,7 @@ the page would be misleading if it listed them beside evidence without saying so
 | A vocabulary document | **works** | `tests/test_vocabulary.py`. Replaces the shipped GDPR baseline wholesale rather than merging with it |
 | A declared-activities document, `--activities` | **works** | `tests/test_ropa.py::TestDeclaredActivities` and `tests/test_deployer.py::TestDeclaredUseCases`. Processing that emits no lineage, **merged into the record** and marked declared; any declared entry withholds the mark (#6) |
 | A catalog's tag export, `--tags` | **works** | `tests/test_tag_export.py`. JSON lines in the shape of `information_schema.table_tags` and `column_tags`, a file or a directory as Spark writes one. Classifies a dataset **only for a key no event tagged it with**, labelled as from the export wherever it prints, and withholds the mark as a mapping does (#71). See *Classification vocabularies* below |
+| An Iceberg table's metadata, `--table-metadata` | **works** | `tests/test_table_metadata.py`. The table's current `metadata.json`, a file or a directory, as the catalog's own tools give it, matched to a dataset by `location`. Read by `qedro erasure` as evidence of which snapshots a table still keeps, against real metadata from Iceberg 1.12.0's REST catalog before and after `expire_snapshots` (#75) |
 | A register, as a side of `qedro diff` | **works** | `tests/test_register.py`. The declared-activities shape plus `job` and `owner`, **never merged into a record** — it is an outside claim being checked against one (#24) |
 | A record this tool wrote, as a side of `qedro diff` | **works** | `tests/test_compare.py::TestTheReaderMatchesTheWriter`. The JSON output of an earlier run, identified by its `qedro` block; schema 0 is a document from 0.1 to 0.3 and is read with the difference stated (#14) |
 | A spreadsheet register | **candidate** | The trigger is written down rather than left to feel: the first register somebody actually has that is a CSV. What its columns mean is a different question from the one `register.py` answers |
@@ -135,8 +136,14 @@ catalog arrives first is how *source-neutral* quietly becomes *LakeFormation-sha
 tags, and the catalog returns them from `information_schema`. The first adapter is
 therefore an export rather than a connection — a file in the shape of those views,
 which qedro reads and never asks for — and it is matched to datasets by the table's
-full name, so nothing in it knows which catalog wrote the export. It is not yet an
-interface: the second catalog decides what the two have in common.
+full name, so nothing in it knows which catalog wrote the export.
+
+**The second adapter extracted the interface, in #75**: an Iceberg table's metadata,
+read by `qedro erasure`. What the two share is in `src/qedro/supplied.py` and is only
+where a document is and how a path names it, a file or a directory with a writer's
+markers passed over, and an error naming the file a user handed qedro that it cannot
+read. What a document means, and how it finds its dataset, stays with each: a tag export
+by a table's full name, table metadata by its storage location.
 
 **A catalog value is an assertion, not evidence, and the record has to say so.** A
 catalog answers *what is the policy on this dataset right now*; an Art. 30 record
