@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.37.0 — 2026-11-30
+
 - **An Iceberg table's own metadata says whether its history still holds what was
   erased**: `qedro erasure --table-metadata <path>` (#75). The table's current
   `metadata.json`, as the catalog's own tools give it, a file or a directory and
