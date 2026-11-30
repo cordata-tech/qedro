@@ -11,16 +11,62 @@ If you have not seen it work yet, `qedro demo` writes a fictional company's line
 prints the commands to run against it. That takes about a minute and shows what each
 output looks like before your own events are involved.
 
+## Before you start
+
+Five questions decide what a pilot can show on your platform, and the answers are what
+we ask for first:
+
+1. **What runs your warehouse transformations?** dbt, an orchestrator such as Airflow,
+   the warehouse's own scheduling (Snowflake tasks, BigQuery scheduled queries,
+   stored procedures), or a mix, and roughly in what share.
+2. **Which warehouse and which compute?** Snowflake, Databricks (classic clusters, SQL
+   warehouses, serverless), BigQuery, Redshift, or another.
+3. **Does anything emit OpenLineage today, and where do the events go?** A Marquez,
+   a catalog such as DataHub or Purview, a bucket, a Kafka topic, or nowhere yet.
+4. **Where does classification live?** In tags in the catalog (Unity Catalog,
+   Snowflake object tags), in a spreadsheet, or nowhere written down.
+5. **Which question would make the pilot worth it?** An Art. 30 record a data
+   protection officer can review, proof that an erasure reached everything derived from
+   it, where a published figure came from, or the history of data quality checks.
+
+The first three decide which of the paths below apply to you, and the next section says
+what qedro sees on each.
+
 ## What you need
 
 - **OpenLineage events**, as files in a directory, objects under an S3, GCS or Azure
-  prefix, or behind a Marquez-compatible HTTP API. The emitter does not matter: dbt, Airflow, Spark and Flink are tested against
-  real captures ([compatibility.md](compatibility.md) lists versions), and neither a
-  cloud provider nor a particular warehouse is involved.
+  prefix, on a Kafka topic, or behind a Marquez-compatible HTTP API. qedro reads what any
+  emitter sends; dbt, Airflow, Spark, Spark on Databricks, Spark writing Iceberg tables
+  and Flink are tested against real captures ([compatibility.md](compatibility.md) lists
+  versions).
 - **Two weeks of events or more.** The projections describe what ran in a window, so a
   weekly job needs at least two runs before its absence means anything, and the quality
   history and erasure check both compare runs over time.
 - **Python 3.12 or later**, and `pipx install qedro`.
+
+## What qedro sees of your platform
+
+qedro reads OpenLineage and connects to no warehouse, so a step appears in a record
+when whatever runs it emits events. That depends on the step rather than on the
+warehouse:
+
+| A step that runs as | Emits OpenLineage through | Tested against a real capture |
+|---|---|---|
+| a dbt model on Snowflake | `dbt-ol`, which supports Snowflake, naming tables `snowflake://<account>` + `DB.SCHEMA.TABLE` | **not yet**: dbt is captured on DuckDB and on Postgres, not on Snowflake |
+| a dbt model on Databricks | `dbt-ol`, which supports Databricks, naming tables `databricks://<host>` + `catalog.schema.table` | **not yet** |
+| a notebook or job on Databricks classic compute | openlineage-spark, installed on the cluster by an init script | **yes**, Runtime 15.4 (#67); tables are named by their Unity Catalog name |
+| a job on Databricks serverless compute, or a Databricks SQL warehouse query | nothing: the Spark listener cannot be installed there | not seen by qedro (#76) |
+| Snowflake tasks, stored procedures, Snowpipe, a BI tool's queries | nothing | not seen by qedro (#76) |
+| an Airflow task | the OpenLineage provider | **yes**, Airflow 3.3 and 3.4 |
+| Spark writing Iceberg tables through a REST catalog | openlineage-spark | **yes**, Spark 4.1 (qedro-lab#8) |
+
+Two consequences matter for a first run. A platform where much of the work runs inside
+the warehouse gives a record that covers only part of it, and every record says that in
+its scope statement rather than leaving it to be noticed; #76 is how that gap closes.
+And on Databricks with dbt, a table that both a dbt model and a notebook write may be
+named two ways, `databricks://…` by dbt and `unity-catalog/…` by Spark, which would
+split it into two datasets; that is the first thing to check on your events, and the
+next capture we make.
 
 ## Where your events are, and how qedro reads them
 
@@ -120,10 +166,20 @@ every worker.
   Spark integration. Each writes one `.json` object per event, named after the event's
   time in milliseconds, and **an event whose name is already taken is dropped** — two
   events in the same millisecond keep only the first.
-- The documented composite example for Spark pairs `http` with `kafka`
-  (`spark.openlineage.transport.type=composite`, then
-  `spark.openlineage.transport.transports.<name>.type=…` per destination). A `file` or
-  `s3` child follows the same pattern and has not been run here.
+- **Give a composite transport as a YAML file, not as Spark settings**, and name it in
+  `OPENLINEAGE_CONFIG` where the Spark driver starts. Given as
+  `spark.openlineage.transport.transports.<name>.…` settings, openlineage-spark 1.55.0
+  splits a Kafka child's `properties.bootstrap.servers` at its dots, cannot build the
+  composite, and sends nothing to any destination while the job itself succeeds.
+  qedro-lab met it in #8; OpenLineage fixed it after 1.55.0 (PR #5117). A `file`, `s3`,
+  `kafka` and `http` child in one YAML composite run every day there.
+- **Check that events arrive.** A listener that cannot start says so only in the Spark
+  driver's log, and the job's run succeeds either way, so `qedro events` on the archive
+  after the first run is the check.
+- **On Databricks,** install the listener with a cluster init script on classic compute;
+  serverless compute does not allow it. Unity Catalog tables then arrive named by their
+  storage path, with the catalog name in the `symlinks` facet, and qedro names them by
+  the catalog name.
 
 ## The first hour
 
@@ -173,11 +229,29 @@ $ qedro provenance ./events --dataset <a table somebody reports from>
 $ qedro erasure ./events --dataset <a table you erased from> --since <when>
 ```
 
-Keep the JSON record. Run the same command a month later and `qedro diff` says what
+Keep the JSON record. To read the records without a terminal, see the next section. Run the same command a month later and `qedro diff` says what
 changed between the two, including a purpose that stopped being emitted even where its
 value stayed the same. If you keep a register of processing activities or AI use cases
 by hand, `qedro diff register.yaml ropa.json` says where it and the lineage disagree;
 `register.yaml` in the demo shows the format.
+
+## Reading the records without a terminal
+
+A data protection officer reviews the records in the console: a set of static web pages,
+given to pilot partners as an archive, that reads a directory of qedro's output in the
+browser. It needs no build and no server of its own. Unpack it, put the records directory
+beside it, write the index the pages read, and serve both:
+
+```console
+$ qedro status records --format json --out records/status.json
+$ tar -xzf qedro-console-0.2.0.tar.gz && cd qedro-console-0.2.0
+$ ln -s /path/to/records records
+$ python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+`--bind 127.0.0.1` keeps the records off the network. Rewrite the index after each
+qedro run, and with `--against` it also says whether each signed record still describes
+what runs. The index needs qedro 0.32.0 or later.
 
 ## What to expect from standard emitters
 
@@ -190,7 +264,11 @@ and each output names them rather than filling them in:
   adds it to any Python job, and [art30-facet.md](art30-facet.md) describes it.
 - **Categories of data and data subjects are blank** unless your datasets carry the
   standard `tags` facet. No integration emits it as of OpenLineage 1.53.0, so the record
-  says nobody declared a category rather than that there is no personal data.
+  says nobody declared a category rather than that there is no personal data. Where the
+  categories are tags in Unity Catalog, export `information_schema.table_tags` and
+  `column_tags` as JSON lines and pass them with `--tags`; the record labels each value
+  as from the export and withholds the mark, since an export says what the catalog held
+  when it was made. Snowflake's object tags are not read yet.
 - **The provenance chain may name no commit.** It needs `sourceCodeLocation`, which
   none of the captured integrations sent.
 - **Erasure usually needs `--since`.** Only the Spark capture carried
@@ -201,12 +279,22 @@ and each output names them rather than filling them in:
   drop or truncate. Versions before 0.7.0 took the latest in the window instead, which
   on a table Spark overwrites every night is last night's run rather than the erasure
   (#29); with one of those, check the tombstone line against the date you expect.
+- **An erasure on an Iceberg, Delta or Hudi table is withheld** unless the table's
+  history is checked. These formats keep earlier versions readable until they are
+  expired, and no event shows an expiry, so a deleted row can still be read from a
+  version before the delete. For Iceberg, pass the table's current `metadata.json` with
+  `--table-metadata`, and the record says whether any version from before the erasure is
+  still kept ([erasure.md](erasure.md)).
 
 ## Telling us how it went
 
 Open an issue on this repository or write to contact@cordata.tech. We do not need your
-events or your records. The most useful things to hear are the `qedro events` summary
-line, which emitters and versions produced the events, which output answered a
-question you actually have, and what you would need next — in particular whether you
-would want records kept and compared over months rather than as files you manage
-yourself.
+events or your records. The most useful things to hear are:
+
+- the `qedro events` summary line, and which emitters and versions produced the events;
+- which steps of your platform the record left out, and how they run;
+- which output answered a question you actually have, and which did not;
+- whether you would want records kept and compared over months, rather than as files
+  you manage yourself, which decides whether qedro gains a store (#15);
+- what a reviewer would need before signing a record, which decides what the review
+  workflow does next.
