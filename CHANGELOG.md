@@ -8,6 +8,12 @@ before `1.0`.
 
 ## Unreleased
 
+- **dbt on Databricks is tested against a real capture**: openlineage-dbt 1.55.0 with
+  dbt-databricks 1.13.0 on a SQL warehouse, read by every projection, with a Unity
+  Catalog tag export classifying its tables (#77). A table that dbt and a notebook both
+  write is still two datasets (#79), and an erasure on a dbt-built table does not know
+  that a Delta table keeps its history (#80); `docs/pilot.md` says both.
+
 ## 0.37.0 — 2026-11-30
 
 - **An Iceberg table's own metadata says whether its history still holds what was

@@ -53,7 +53,7 @@ warehouse:
 | A step that runs as | Emits OpenLineage through | Tested against a real capture |
 |---|---|---|
 | a dbt model on Snowflake | `dbt-ol`, which supports Snowflake, naming tables `snowflake://<account>` + `DB.SCHEMA.TABLE` | **not yet**: dbt is captured on DuckDB and on Postgres, not on Snowflake |
-| a dbt model on Databricks | `dbt-ol`, which supports Databricks, naming tables `databricks://<host>` + `catalog.schema.table` | **not yet** |
+| a dbt model on Databricks | `dbt-ol`, naming tables `databricks://<host>` + `catalog.schema.table` | **yes**, dbt-databricks 1.13 on a SQL warehouse (#77); a table a notebook also writes is a second dataset until #79, and an erasure does not know the table keeps its history (#80) |
 | a notebook or job on Databricks classic compute | openlineage-spark, installed on the cluster by an init script | **yes**, Runtime 15.4 (#67); tables are named by their Unity Catalog name |
 | a job on Databricks serverless compute, or a Databricks SQL warehouse query | nothing: the Spark listener cannot be installed there | not seen by qedro (#76) |
 | Snowflake tasks, stored procedures, Snowpipe, a BI tool's queries | nothing | not seen by qedro (#76) |
@@ -63,10 +63,12 @@ warehouse:
 Two consequences matter for a first run. A platform where much of the work runs inside
 the warehouse gives a record that covers only part of it, and every record says that in
 its scope statement rather than leaving it to be noticed; #76 is how that gap closes.
-And on Databricks with dbt, a table that both a dbt model and a notebook write may be
-named two ways, `databricks://…` by dbt and `unity-catalog/…` by Spark, which would
-split it into two datasets; that is the first thing to check on your events, and the
-next capture we make.
+And on Databricks with dbt, a table that both a dbt model and a notebook write is named
+two ways, `databricks://<host>/catalog.schema.table` by dbt and
+`unity-catalog/catalog.schema.table` by Spark, so qedro shows it as two datasets and a
+provenance chain or an erasure stops where one tool reads the other's output (#79).
+`--dataset catalog.schema.table` finds either. Where only dbt writes your tables, or only
+notebooks do, this does not arise.
 
 ## Where your events are, and how qedro reads them
 
