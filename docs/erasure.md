@@ -66,6 +66,15 @@ its current version only, names it on a `history` line, and withholds the mark w
 reason naming it, the erased table and each descendant alike. A `DELETE` on such a
 table sends no `lifecycleStateChange`, so its instant comes from `--since`.
 
+**A Unity Catalog table is counted as Delta when no event names its format** (#80).
+`dbt-ol` 1.55.0 on Databricks sends no `storage` or `catalog` facet, and Unity Catalog
+creates a table as Delta unless it is told to make another, so a table dbt builds there
+would otherwise read as keeping no history. qedro counts a table keyed
+`unity-catalog/…` as Delta unless an event names another format, such as a `storage`
+facet saying `parquet`, or dbt says it is a `view`, which stores nothing of its own. The
+reason says the format was assumed, and the JSON marks each such table `"assumed":
+true`. The assumption only ever withholds the mark.
+
 **An Iceberg table's own metadata settles it.** Its current `metadata.json`, which the
 catalog's own tools give, lists every snapshot the table still keeps and when each was
 committed. Handed to qedro with `--table-metadata` (a file, or a directory of them, and

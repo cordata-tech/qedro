@@ -834,8 +834,8 @@ class TestATableThatKeepsItsHistory:
             True,
         )
         assert document["scope"]["history"] == [
-            {"dataset": ERASED, "format": "iceberg"},
-            {"dataset": self.DAILY, "format": "iceberg"},
+            {"dataset": ERASED, "format": "iceberg", "assumed": False},
+            {"dataset": self.DAILY, "format": "iceberg", "assumed": False},
         ]
 
     def test_the_version_a_rebuild_read_is_kept(self):

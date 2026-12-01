@@ -112,3 +112,106 @@ class TestTheOtherProjections:
             table("acme.crm_customer_segments"),
         }
         assert all(d.written for d in record.descendants)
+
+
+SINCE = "2026-12-01T19:21:00+00:00"
+
+
+def erased(found=None, dataset="raw.customers"):
+    from datetime import datetime
+
+    return erasure.build(
+        events() if found is None else found,
+        dataset=table(dataset),
+        config=CONFIG,
+        since=datetime.fromisoformat(SINCE),
+    )
+
+
+def write(name: str, *, reads=(), facets=None, run="r1", when="2026-12-01T19:22:00Z"):
+    """A completed dbt-ol write on Databricks, with *facets* on what it writes."""
+    from qedro.events import parse_event
+
+    def named(n, f=None):
+        return {"namespace": HOST, "name": f"workspace.{n}", "facets": f or {}}
+
+    return parse_event({
+        "eventType": "COMPLETE", "eventTime": when, "run": {"runId": run},
+        "job": {"namespace": "acme", "name": f"workspace.{name}"},
+        "inputs": [named(r) for r in reads], "outputs": [named(name, facets)],
+    })  # fmt: skip
+
+
+class TestTheHistoryOfATableDbtBuilds:
+    """`dbt-ol` names no table format, and Unity Catalog makes a table Delta unless
+    told otherwise, which keeps earlier versions readable (#80)."""
+
+    def test_every_table_in_the_erasure_is_counted_as_keeping_history(self):
+        record = erased()
+        assert dict(record.scope.history) == {
+            table("raw.customers"): "delta",
+            table("acme.crm_customers"): "delta",
+            table("acme.billing_invoices"): "delta",
+            table("acme.crm_customer_segments"): "delta",
+        }
+        assert set(record.scope.history_assumed) == set(dict(record.scope.history))
+
+    def test_the_reason_says_the_format_was_assumed_and_why(self):
+        [reason] = [r for r in erased().completeness.reasons if "earlier versions" in r]
+        assert "No event named their format, so they are counted as Delta" in reason
+        assert "unless it is created as another" in reason
+
+    def test_the_json_marks_each_format_as_assumed(self):
+        import json
+
+        document = json.loads(render.FORMATS["json"](erased()))
+        assert {(h["format"], h["assumed"]) for h in document["scope"]["history"]} == {
+            ("delta", True)
+        }
+
+    def test_a_format_an_event_names_is_stated_not_assumed(self):
+        found = [
+            write("raw.customers", facets={"storage": {"storageLayer": "delta"}}),
+            write("acme.copy", reads=["raw.customers"], run="r2", when="2026-12-01T19:23:00Z"),
+        ]
+        record = erased(found)
+        assert record.scope.history_assumed == (table("acme.copy"),)
+        assert table("raw.customers") in dict(record.scope.history)
+
+    def test_a_table_an_event_calls_parquet_is_not_assumed_to_keep_history(self):
+        found = [
+            write("raw.customers"),
+            write("acme.copy", reads=["raw.customers"], run="r2", when="2026-12-01T19:23:00Z",
+                  facets={"storage": {"storageLayer": "parquet"}}),
+        ]  # fmt: skip
+        assert table("acme.copy") not in dict(erased(found).scope.history)
+
+    def test_a_dbt_view_stores_nothing_to_keep(self):
+        view = {"dbt_model": {"config": {"materialized": "view"}}}
+        found = [
+            write("raw.customers"),
+            write("acme.v", reads=["raw.customers"], facets=view, run="r2",
+                  when="2026-12-01T19:23:00Z"),
+        ]  # fmt: skip
+        assert table("acme.v") not in dict(erased(found).scope.history)
+
+    def test_a_table_outside_unity_catalog_is_not_assumed_to(self):
+        from qedro.events import parse_event
+
+        def pg(name):
+            return {"namespace": "postgres://db:5432", "name": f"acme.{name}", "facets": {}}
+
+        found = [parse_event({
+            "eventType": "COMPLETE", "eventTime": "2026-12-01T19:22:00Z", "run": {"runId": "r"},
+            "job": {"namespace": "acme", "name": "copy"},
+            "inputs": [pg("customers")], "outputs": [pg("copy")],
+        })]  # fmt: skip
+        from datetime import datetime
+
+        record = erasure.build(
+            found,
+            dataset="postgres://db:5432/acme.customers",
+            config=CONFIG,
+            since=datetime.fromisoformat(SINCE),
+        )
+        assert record.scope.history == ()

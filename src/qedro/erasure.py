@@ -87,8 +87,19 @@ LIFECYCLE = "lifecycleStateChange"
 #: version; the rows stay in the versions before it, and no lineage event shows an
 #: expiry, so the record cannot say they are gone. Read from the standard `storage`
 #: facet's `storageLayer` and the `catalog` facet's `framework`, so nothing here knows
-#: which engine or catalog wrote the table.
+#: which engine wrote the table; `DEFAULT_FORMAT` is the one place a catalog is named,
+#: for a table no event gives a format for.
 HISTORY = frozenset({"iceberg", "delta", "hudi"})
+
+#: The format a catalog gives a table when no event names one (#80), keyed by the
+#: namespace `Dataset.key` gives that catalog's tables. Unity Catalog creates a table
+#: as Delta unless told otherwise, and `dbt-ol` 1.55.0 names no format, so a table
+#: dbt builds on Databricks would otherwise read as keeping no history. Assumed only
+#: to withhold the mark, never to earn it, and the record says it was assumed.
+DEFAULT_FORMAT = {"unity-catalog": "delta"}
+
+#: dbt materialisations that store no data of their own, so keep no versions of it.
+DBT_STORES_NOTHING = frozenset({"view", "ephemeral"})
 
 
 @dataclass(frozen=True)
@@ -273,6 +284,9 @@ class Scope(scope_module.Scope):
     #: The erased dataset and the descendants the erasure reached that keep earlier
     #: versions, each with its format, and no metadata to check them against (#75).
     history: tuple[tuple[str, str], ...] = ()
+    #: Those among them whose format no event named, taken from their catalog's
+    #: default (`DEFAULT_FORMAT`, #80).
+    history_assumed: tuple[str, ...] = ()
     #: Those checked against their table's metadata, and the metadata files given
     #: that no dataset in the events is at (#75).
     history_checked: tuple[HistoryCheck, ...] = ()
@@ -331,7 +345,12 @@ class Scope(scope_module.Scope):
         if unresolved:
             out.append(("unresolved", "; ".join(unresolved)))
         if self.history:
-            out.append(("history", _history_text(self.history)))
+            out.append(
+                (
+                    "history",
+                    _history_text(self.history) + _assumed_text(self.history, self.history_assumed),
+                )
+            )
         for check in self.history_checked:
             out.append(("table metadata", _check_text(check)))
         if self.metadata_unmatched:
@@ -564,6 +583,7 @@ def build(
         scope,
         read=read_facts(report, events),
         history=tuple(unchecked),
+        history_assumed=tuple(key for key, _ in unchecked if _history_assumed(events, key)),
         history_checked=tuple(checked),
         metadata_unmatched=tuple(t.file for t in tables if t.location.rstrip("/") not in stored),
     )
@@ -585,6 +605,23 @@ def build(
 
 def _history(events: Sequence[Event], key: str) -> str:
     """The table format of *key* when any event says it keeps history, or ""."""
+    return _format(events, key)[0]
+
+
+def _history_assumed(events: Sequence[Event], key: str) -> bool:
+    """Whether *key*'s history format is its catalog's default rather than stated."""
+    return _format(events, key)[1]
+
+
+def _format(events: Sequence[Event], key: str) -> tuple[str, bool]:
+    """*key*'s format if it keeps history, and whether it was assumed (`DEFAULT_FORMAT`).
+
+    A format an event states wins, whichever it is: a table an event calls Parquet is
+    not assumed to be Delta. With none stated, a table in a catalog that has a default
+    takes it, unless dbt says it is a view, which stores nothing to keep versions of.
+    """
+    stated = False
+    stores_nothing = False
     for event in events:
         for dataset in (*event.inputs, *event.outputs):
             if dataset.key != key:
@@ -593,8 +630,16 @@ def _history(events: Sequence[Event], key: str) -> str:
                 said = dataset.facets.get(facet)
                 value = said.get(field_name) if isinstance(said, dict) else None
                 if isinstance(value, str) and value.lower() in HISTORY:
-                    return value.lower()
-    return ""
+                    return value.lower(), False
+                stated = stated or (facet == "storage" and isinstance(value, str) and bool(value))
+            model = dataset.facets.get("dbt_model")
+            config = model.get("config") if isinstance(model, dict) else None
+            materialized = config.get("materialized") if isinstance(config, dict) else None
+            stores_nothing = stores_nothing or materialized in DBT_STORES_NOTHING
+    default = DEFAULT_FORMAT.get(key.split("/", 1)[0], "")
+    if stated or stores_nothing or not default:
+        return "", False
+    return default, True
 
 
 def _read_version(events: Sequence[Event], descendant: Descendant, tombstone: Tombstone) -> str:
@@ -712,6 +757,22 @@ def _history_text(kept: Sequence[tuple[str, str]]) -> str:
         f"({formats}): {words.codes(key for key, _ in kept)} — rewritten in "
         f"{plural(n, 'its', 'their')} current version, and the erased rows may still be in "
         "a version from before the erasure until it is expired"
+    )
+
+
+def _assumed_text(kept: Sequence[tuple[str, str]], assumed: Sequence[str]) -> str:
+    """What was assumed of a format no event named (#80), or ""."""
+    if not assumed:
+        return ""
+    n = len(assumed)
+    which = (
+        plural(n, "its format", "their format")
+        if len(assumed) == len(kept)
+        else f"the format of {words.codes(assumed)}"
+    )
+    return (
+        f". No event named {which}, so {plural(n, 'it is', 'they are')} counted as Delta, "
+        "the format Unity Catalog gives a table unless it is created as another"
     )
 
 
@@ -918,6 +979,7 @@ def _completeness(
         completeness = completeness.degraded(
             f"{_history_text(scope.history)}; no lineage event shows an expiry, so the "
             "record cannot say the erased rows are gone from them"
+            f"{_assumed_text(scope.history, scope.history_assumed)}"
         )
 
     if scope.truncated:

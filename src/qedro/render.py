@@ -1446,7 +1446,12 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             "descendants": record.scope.descendants,
             # Every dataset the record counts as rewritten in its current version
             # only, because its format keeps earlier ones (#75).
-            "history": [{"dataset": key, "format": fmt} for key, fmt in record.scope.history],
+            # `assumed` when no event named the format and it is the catalog's
+            # default (#80).
+            "history": [
+                {"dataset": key, "format": fmt, "assumed": key in record.scope.history_assumed}
+                for key, fmt in record.scope.history
+            ],
             # Each table checked against the metadata a user handed qedro (#75): the
             # file, the moment it describes, what the snapshots are measured against,
             # and every snapshot kept from before it with the refs that keep it.
