@@ -53,7 +53,7 @@ warehouse:
 | A step that runs as | Emits OpenLineage through | Tested against a real capture |
 |---|---|---|
 | a dbt model on Snowflake | `dbt-ol`, which supports Snowflake, naming tables `snowflake://<account>` + `DB.SCHEMA.TABLE` | **not yet**: dbt is captured on DuckDB and on Postgres, not on Snowflake |
-| a dbt model on Databricks | `dbt-ol`, naming tables `databricks://<host>` + `catalog.schema.table` | **yes**, dbt-databricks 1.13 on a SQL warehouse (#77), named as Spark names the same table (#79); an erasure counts its tables as Delta, keeping their history, because dbt names no format (#80) |
+| a dbt model on Databricks | `dbt-ol`, naming tables `databricks://<host>` + `catalog.schema.table` | **yes**, dbt-databricks 1.13 on a SQL warehouse (#77), named as Spark names the same table (#79); an erasure counts its tables as Delta (#80), and a `DESCRIBE HISTORY` export settles whether the erased rows are gone (#81) |
 | a notebook or job on Databricks classic compute | openlineage-spark, installed on the cluster by an init script | **yes**, Runtime 15.4 (#67); tables are named by their Unity Catalog name |
 | a job on Databricks serverless compute, or a Databricks SQL warehouse query | nothing: the Spark listener cannot be installed there | not seen by qedro (#76) |
 | Snowflake tasks, stored procedures, Snowpipe, a BI tool's queries | nothing | not seen by qedro (#76) |
@@ -286,8 +286,12 @@ and each output names them rather than filling them in:
   version before the delete. For Iceberg, pass the table's current `metadata.json` with
   `--table-metadata`, and the record says whether any version from before the erasure is
   still kept ([erasure.md](erasure.md)). On Databricks, a table dbt builds is counted as
-  Delta, because dbt names no format and Delta is what Unity Catalog creates; nothing
-  reads a Delta table's history yet, so these erasures stay withheld.
+  Delta, because dbt names no format and Delta is what Unity Catalog creates. Pass each
+  table's `DESCRIBE HISTORY`, exported as `<catalog>.<schema>.<table>.history.json`, with
+  `--table-history`. Databricks gives new tables deletion vectors, so a `DELETE` leaves
+  the rows in the files until `REORG TABLE … APPLY (PURGE)` and a `VACUUM` past the
+  retention window, seven days by default, remove them; the record names which is
+  missing.
 
 ## Telling us how it went
 

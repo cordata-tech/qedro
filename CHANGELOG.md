@@ -8,6 +8,16 @@ before `1.0`.
 
 ## Unreleased
 
+- **A Delta table's history says whether an erasure is gone from its files**: `qedro
+  erasure --table-history`, the table's `DESCRIBE HISTORY` exported as
+  `<catalog>.<schema>.<table>.history.json`, matched by its Unity Catalog name (#81).
+  The files from before the erasure are gone once a write removed them, a `REORG … APPLY
+  (PURGE)` rewrote them where the write only added deletion vectors, and a completed
+  `VACUUM` had a retention window past that; otherwise the record withholds the mark
+  naming which step is missing. Databricks gives new tables deletion vectors, so a
+  `DELETE` alone leaves the rows in the files. The JSON gains `scope.table_history` and
+  `scope.table_history_unmatched`.
+
 - **dbt on Databricks is tested against a real capture**: openlineage-dbt 1.55.0 with
   dbt-databricks 1.13.0 on a SQL warehouse, read by every projection, with a Unity
   Catalog tag export classifying its tables (#77).

@@ -1470,6 +1470,22 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
                 for c in record.scope.history_checked
             ],
             "table_metadata_unmatched": list(record.scope.metadata_unmatched),
+            # Each Delta table checked against the history export a user handed qedro
+            # (#81): `held` says why the files from before may still be there, null when
+            # the history shows them removed, and `gone` by which versions.
+            "table_history": [
+                {
+                    "dataset": c.dataset,
+                    "file": c.file,
+                    "updated": _when(c.updated),
+                    "boundary": _when(c.boundary),
+                    "boundary_from": c.boundary_from,
+                    "held": c.held or None,
+                    "gone": c.gone or None,
+                }
+                for c in record.scope.delta_checked
+            ],
+            "table_history_unmatched": list(record.scope.history_unmatched),
             "rebuilt": record.scope.rebuilt,
             "written": record.scope.written,
             "appended": record.scope.appended,

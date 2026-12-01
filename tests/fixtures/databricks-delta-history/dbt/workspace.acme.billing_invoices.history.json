@@ -1,0 +1,78 @@
+[
+  {
+    "version": 0,
+    "timestamp": "2026-12-01 19:22:13.509000+00:00",
+    "userId": "22222222222222",
+    "userName": "erika.mustermann@acme.example",
+    "operation": "CREATE OR REPLACE TABLE AS SELECT",
+    "operationParameters": [
+      [
+        "partitionBy",
+        "[]"
+      ],
+      [
+        "clusterBy",
+        "[]"
+      ],
+      [
+        "description",
+        null
+      ],
+      [
+        "isManaged",
+        "true"
+      ],
+      [
+        "properties",
+        "{\"delta.parquet.compression.codec\":\"zstd\",\"delta.parquet.format.version.afe.internal\":\"2.12.0\",\"delta.enableDeletionVectors\":\"true\",\"delta.checkpoint.writeStatsAsStruct\":\"true\",\"delta.parquet.format.version\":\"2.12.0\",\"delta.enableRowTracking\":\"true\",\"delta.checkpointPolicy\":\"v2\",\"delta.checkpoint.writeStatsAsJson\":\"false\",\"io.unitycatalog.tableId\":\"a6908fa6-2075-42a2-9d03-5587432df658\",\"delta.rowTracking.materializedRowCommitVersionColumnName\":\"_row-commit-version-col-c6274378-9655-44b8-8868-979d6712c1f0\",\"delta.enableInCommitTimestamps\":\"true\",\"databricks.internal.autoUpgrades.delta.enableInCommitTimestamps\":\"true\",\"delta.rowTracking.materializedRowIdColumnName\":\"_row-id-col-2433165d-f0c1-4051-99ad-58a271dc36f3\"}"
+      ],
+      [
+        "statsOnLoad",
+        "true"
+      ],
+      [
+        "clusterByAuto",
+        "true"
+      ],
+      [
+        "clusteringOnWriteStatus",
+        "Reason for skipping: Nonexistent clustering column, generally when replacing a Liquid table with a table without clustering columns"
+      ]
+    ],
+    "job": null,
+    "notebook": null,
+    "queryHistoryStatementId": "01f1edbc-81dd-195b-99aa-9c112134927b",
+    "clusterId": null,
+    "readVersion": null,
+    "isolationLevel": "WriteSerializable",
+    "isBlindAppend": false,
+    "operationMetrics": [
+      [
+        "numFiles",
+        "1"
+      ],
+      [
+        "numRemovedFiles",
+        "0"
+      ],
+      [
+        "numRemovedBytes",
+        "0"
+      ],
+      [
+        "numDeletionVectorsRemoved",
+        "0"
+      ],
+      [
+        "numOutputRows",
+        "20"
+      ],
+      [
+        "numOutputBytes",
+        "2690"
+      ]
+    ],
+    "userMetadata": null,
+    "engineInfo": "Databricks-Runtime/19.15.x-aarch64-photon-scala2.13"
+  }
+]

@@ -36,6 +36,7 @@ from . import (
     ropa,
     signoff,
     staleness,
+    tablehistory,
     tablemetadata,
     tagexport,
     vocabulary,
@@ -316,11 +317,13 @@ def _erasure(
     out: str | None,
     signoff_path: str | None = None,
     metadata_paths: Sequence[str] = (),
+    history_paths: Sequence[str] = (),
 ) -> int:
     fmt = _format(fmt, out)
     settings = config_module.load(config_module.find(config_path))
     # Read before the events, as a config is: a broken file fails at once (#75).
     tables = tablemetadata.load(metadata_paths)
+    histories = tablehistory.load(history_paths)
 
     # Everything up to --until, not from --since on: what descends from the erased
     # dataset is known from runs before the erasure, and one nothing wrote since is
@@ -354,6 +357,7 @@ def _erasure(
         until=until,
         depth=depth,
         tables=tables,
+        histories=histories,
     )
     return _emit(record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
 
@@ -1114,6 +1118,15 @@ def main(argv: list[str] | None = None) -> int:
         "keeps a snapshot from before the erasure",
     )
     erasure_cmd.add_argument(
+        "--table-history",
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="a Delta table's DESCRIBE HISTORY, exported as JSON and named "
+        "<catalog>.<schema>.<table>.history.json, or a directory of them; may be repeated. "
+        "Says whether the files a Delta table used before the erasure are gone",
+    )
+    erasure_cmd.add_argument(
         "--signoff",
         metavar="FILE",
         help="print where this record stands against a sign-off file `qedro sign` wrote",
@@ -1283,6 +1296,7 @@ def main(argv: list[str] | None = None) -> int:
                 out=args.out,
                 signoff_path=args.signoff,
                 metadata_paths=args.table_metadata,
+                history_paths=args.table_history,
             )
         if args.command == "demo":
             return _demo(args.directory)

@@ -1,0 +1,297 @@
+"""A Delta table's history says whether an erasure is gone from its files (#81).
+
+Since #80 every Unity Catalog table counts as Delta, which keeps the files earlier
+versions used until `VACUUM` removes them, so an erasure on one was withheld for good.
+`DESCRIBE HISTORY`, exported and handed to qedro with `--table-history`, records what
+each operation did to the files, which settles it.
+
+The real case is `tests/fixtures/databricks-delta-history`: the same `DELETE` on a table
+with deletion vectors and on one without, exported after each step, on a Databricks
+serverless SQL warehouse; and the seven tables dbt made in #77.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from qedro import config, erasure, render, tablehistory
+from qedro.errors import ConfigError
+from qedro.events import parse_event
+
+from .as_text import as_text
+
+FIXTURE = Path("tests/fixtures/databricks-delta-history")
+CONTROLLER = config.parse("controller: ACME GmbH\n")
+HOST = "databricks://dbc-00000000-0000.cloud.databricks.com"
+#: When each erasure was asked for: before each table's DELETE, after its creation.
+ASKED = {
+    "customers_dv": datetime(2026, 12, 2, 7, 50, 30, tzinfo=UTC),
+    "customers_nodv": datetime(2026, 12, 2, 7, 51, 20, tzinfo=UTC),
+}
+
+
+def history(stage: str, table: str) -> tablehistory.TableHistory:
+    [found] = tablehistory.load(
+        [str(FIXTURE / stage / f"workspace.delta_probe.{table}.history.json")]
+    )
+    return found
+
+
+class TestReadingAnExport:
+    def test_a_real_export_gives_the_table_and_its_versions(self):
+        found = history("after-second-vacuum", "customers_dv")
+        assert found.name == "workspace.delta_probe.customers_dv"
+        assert [v.operation for v in sorted(found.versions, key=lambda v: v.version)] == [
+            "CREATE OR REPLACE TABLE AS SELECT", "DELETE", "VACUUM START", "VACUUM END",
+            "REORG", "VACUUM START", "VACUUM END",
+        ]  # fmt: skip
+        [delete] = [v for v in found.versions if v.operation == "DELETE"]
+        # Read from the [key, value] pairs the SQL connector returns for a map.
+        assert delete.count("numDeletionVectorsAdded") == 1
+
+    def test_one_row_per_line_and_maps_as_objects_read_the_same(self, tmp_path):
+        path = tmp_path / "c.s.t.history.jsonl"
+        path.write_text(
+            '{"version": 0, "timestamp": "2026-12-02T07:50:29Z", "operation": "WRITE",'
+            ' "operationMetrics": {"numRemovedFiles": "0"}}\n'
+        )
+        [found] = tablehistory.load([str(path)])
+        assert (found.name, found.versions[0].metrics) == ("c.s.t", {"numRemovedFiles": "0"})
+
+    def test_a_directory_reads_only_the_history_exports_in_it(self):
+        assert len(tablehistory.load([str(FIXTURE / "dbt")])) == 7
+
+    @pytest.mark.parametrize(
+        ("name", "content", "says"),
+        [
+            ("t.history.json", "[]", "name a table history after its table"),
+            ("c.s.t.history.json", "not json", "not a table history"),
+            ("c.s.t.history.json", "[]", "no versions"),
+            (
+                "c.s.t.history.json",
+                '[{"version": 1}]',
+                "with `version`, `timestamp` and `operation`",
+            ),
+        ],
+    )
+    def test_an_export_it_cannot_read_is_an_error_naming_it(self, tmp_path, name, content, says):
+        (tmp_path / name).write_text(content)
+        with pytest.raises(ConfigError, match=says):
+            tablehistory.load([str(tmp_path / name)])
+
+    def test_a_path_that_does_not_exist_is_an_error(self, tmp_path):
+        with pytest.raises(ConfigError, match="no such table history"):
+            tablehistory.load([str(tmp_path / "missing")])
+
+    def test_it_is_matched_by_the_unity_catalog_name(self):
+        found = history("after-delete", "customers_dv")
+        key = "unity-catalog/workspace.delta_probe.customers_dv"
+        assert tablehistory.named([found], key) is found
+        assert tablehistory.named([found], "s3://bucket/workspace.delta_probe.customers_dv") is None
+
+
+class TestWhatTheRealCaptureShows:
+    """Each stage of the capture, against what the operations did to the files."""
+
+    @pytest.mark.parametrize(
+        ("stage", "table", "says"),
+        [
+            ("after-delete", "customers_dv", "no `REORG TABLE … APPLY (PURGE)` has rewritten"),
+            ("after-vacuum", "customers_dv", "no `REORG TABLE … APPLY (PURGE)` has rewritten"),
+            ("after-purge", "customers_dv", "no `VACUUM` has completed since"),
+            ("after-delete", "customers_nodv", "no `VACUUM` has completed since"),
+        ],
+    )
+    def test_until_the_files_are_vacuumed_they_may_still_be_there(self, stage, table, says):
+        examined = tablehistory.examine(history(stage, table), ASKED[table])
+        assert says in examined.held
+
+    def test_with_deletion_vectors_a_vacuum_before_the_purge_removes_nothing(self):
+        # The capture's first VACUUM deleted no file: the row was only marked deleted.
+        examined = tablehistory.examine(
+            history("after-vacuum", "customers_dv"), ASKED["customers_dv"]
+        )
+        assert examined.held and not examined.gone
+
+    @pytest.mark.parametrize(
+        ("stage", "table"),
+        [("after-second-vacuum", "customers_dv"), ("after-vacuum", "customers_nodv")],
+    )
+    def test_a_vacuum_past_the_removal_removes_them(self, stage, table):
+        examined = tablehistory.examine(history(stage, table), ASKED[table])
+        assert not examined.held
+        assert "`VACUUM START`" in examined.gone
+
+    def test_the_purge_is_named_as_what_removed_them(self):
+        examined = tablehistory.examine(
+            history("after-second-vacuum", "customers_dv"), ASKED["customers_dv"]
+        )
+        assert "purged by `REORG` at version 4" in examined.gone
+
+    def test_a_table_created_after_the_erasure_has_nothing_from_before(self):
+        [customers] = [
+            h for h in tablehistory.load([str(FIXTURE / "dbt")]) if h.name.endswith("crm_customers")
+        ]
+        examined = tablehistory.examine(customers, datetime(2026, 12, 1, 19, 0, tzinfo=UTC))
+        assert examined.gone.startswith("the table has no version from before")
+
+
+def rows(*versions):
+    """A history export's rows: (version, time, operation, parameters, metrics)."""
+    return [
+        {"version": v, "timestamp": at, "operation": op,
+         "operationParameters": params, "operationMetrics": metrics}
+        for v, at, op, params, metrics in versions
+    ]  # fmt: skip
+
+
+def written(tmp_path, *versions, name="c.s.t"):
+    path = tmp_path / f"{name}.history.json"
+    path.write_text(json.dumps(rows(*versions)))
+    [found] = tablehistory.load([str(path)])
+    return found
+
+
+class TestTheRule:
+    BOUNDARY = datetime(2026, 12, 2, 8, 0, tzinfo=UTC)
+    CREATED = (0, "2026-12-02T07:00:00Z", "WRITE", {}, {"numRemovedFiles": "0"})
+    DELETED = (1, "2026-12-02T08:00:05Z", "DELETE", {}, {"numRemovedFiles": "1"})
+
+    def vacuum(self, version, at, retention_ms):
+        return [
+            (version, at, "VACUUM START", {"defaultRetentionMillis": str(retention_ms)}, {}),
+            (version + 1, at, "VACUUM END", {"status": "COMPLETED"}, {}),
+        ]
+
+    def test_a_vacuum_whose_window_has_not_passed_the_removal_keeps_them(self, tmp_path):
+        week = 7 * 24 * 3600 * 1000
+        found = written(
+            tmp_path, self.CREATED, self.DELETED, *self.vacuum(2, "2026-12-03T08:00:00Z", week)
+        )
+        examined = tablehistory.examine(found, self.BOUNDARY)
+        assert (
+            "keeps files removed after 2026-11-26T08:00:00+00:00, which includes them"
+            in examined.held
+        )
+
+    def test_the_retention_a_vacuum_was_given_overrides_the_tables(self, tmp_path):
+        start, end = self.vacuum(2, "2026-12-03T08:00:00Z", 7 * 24 * 3600 * 1000)
+        start = (*start[:3], {**start[3], "specifiedRetentionMillis": "3600000"}, {})
+        found = written(tmp_path, self.CREATED, self.DELETED, start, end)
+        assert not tablehistory.examine(found, self.BOUNDARY).held
+
+    def test_a_vacuum_that_did_not_complete_does_not_count(self, tmp_path):
+        start, end = self.vacuum(2, "2026-12-03T08:00:00Z", 1000)
+        end = (*end[:3], {"status": "FAILED"}, {})
+        found = written(tmp_path, self.CREATED, self.DELETED, start, end)
+        assert "no `VACUUM` has completed since" in tablehistory.examine(found, self.BOUNDARY).held
+
+    def test_with_no_write_since_nothing_was_removed(self, tmp_path):
+        found = written(tmp_path, self.CREATED, *self.vacuum(1, "2026-12-03T08:00:00Z", 1000))
+        assert (
+            tablehistory.examine(found, self.BOUNDARY).held
+            == "no version since removed or rewrote a file"
+        )
+
+    def test_an_export_that_no_longer_reaches_back_says_so(self, tmp_path):
+        found = written(tmp_path, (40, "2026-12-03T08:00:00Z", "WRITE", {}, {}))
+        assert (
+            "no longer shows the versions from before"
+            in tablehistory.examine(found, self.BOUNDARY).held
+        )
+
+
+def erased_record(stage: str, table: str, *, more=()):
+    """An erasure of *table* as `dbt-ol` names it, with *stage*'s history export."""
+    name = f"workspace.delta_probe.{table}"
+    reads = {"namespace": HOST, "name": name, "facets": {}}
+    report = {"namespace": HOST, "name": "workspace.delta_probe.report", "facets": {}}
+    events = [
+        parse_event({
+            "eventType": "COMPLETE", "eventTime": "2026-12-02T09:00:00Z",
+            "run": {"runId": "11111111-1111-1111-1111-111111111111"},
+            "job": {"namespace": "acme", "name": "workspace.delta_probe.report"},
+            "inputs": [reads], "outputs": [report],
+        })
+    ]  # fmt: skip
+    return erasure.build(
+        events,
+        dataset=f"unity-catalog/{name}",
+        config=CONTROLLER,
+        since=ASKED[table],
+        histories=tablehistory.load([str(FIXTURE / stage / f"{name}.history.json"), *more]),
+    )
+
+
+class TestTheErasureRecord:
+    def test_a_table_whose_files_are_gone_drops_its_reason(self):
+        record = erased_record("after-second-vacuum", "customers_dv")
+        [check] = record.scope.delta_checked
+        assert not check.held
+        assert not any("customers_dv` used before" in r for r in record.completeness.reasons)
+
+    def test_one_still_marked_with_deletion_vectors_withholds_naming_the_purge(self):
+        record = erased_record("after-vacuum", "customers_dv")
+        [reason] = [r for r in record.completeness.reasons if "may still be there" in r]
+        assert "REORG TABLE … APPLY (PURGE)" in reason
+        assert "customers_dv.history.json" in reason
+
+    def test_a_checked_table_is_no_longer_counted_as_unchecked_history(self):
+        record = erased_record("after-second-vacuum", "customers_dv")
+        assert "unity-catalog/workspace.delta_probe.customers_dv" not in dict(record.scope.history)
+
+    def test_an_export_for_a_table_no_dataset_is_is_named_and_not_used(self, tmp_path):
+        other = tmp_path / "c.s.other.history.json"
+        other.write_text(json.dumps(rows((0, "2026-12-02T07:00:00Z", "WRITE", {}, {}))))
+        record = erased_record("after-vacuum", "customers_nodv", more=[str(other)])
+        assert record.scope.history_unmatched == (str(other),)
+        lines = [v for k, v in record.scope.lines() if k == "table history"]
+        assert any("not used" in line for line in lines)
+
+    def test_the_json_carries_each_check(self):
+        document = json.loads(
+            render.FORMATS["json"](erased_record("after-vacuum", "customers_nodv"))
+        )
+        [check] = document["scope"]["table_history"]
+        assert check["dataset"] == "unity-catalog/workspace.delta_probe.customers_nodv"
+        assert check["held"] is None and "`VACUUM START`" in check["gone"]
+
+    @pytest.mark.parametrize("fmt", ["text", "markdown", "json", "pdf", "xlsx"])
+    def test_every_format_names_the_check(self, fmt):
+        out = as_text(render.FORMATS[fmt](erased_record("after-purge", "customers_dv"))).replace(
+            "`", ""
+        )
+        assert "no VACUUM has completed since" in out
+
+
+def test_the_cli_reads_a_table_history(tmp_path, capsys):
+    from qedro.__main__ import main
+
+    lineage = tmp_path / "lineage"
+    lineage.mkdir()
+    event = {
+        "eventType": "COMPLETE", "eventTime": "2026-12-02T09:00:00Z",
+        "run": {"runId": "11111111-1111-1111-1111-111111111111"},
+        "job": {"namespace": "acme", "name": "report"},
+        "inputs": [{"namespace": HOST, "name": "workspace.delta_probe.customers_nodv"}],
+        "outputs": [{"namespace": HOST, "name": "workspace.delta_probe.report"}],
+        "producer": "https://example.com", "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    }  # fmt: skip
+    (lineage / "e.json").write_text(json.dumps(event))
+    cfg = tmp_path / "qedro.yaml"
+    cfg.write_text("controller: ACME GmbH\n")
+    code = main([
+        "erasure", str(lineage), "--dataset", "workspace.delta_probe.customers_nodv",
+        "--since", "2026-12-02T07:51:20Z", "--config", str(cfg), "--format", "json",
+        "--table-history", str(FIXTURE / "after-vacuum"),
+    ])  # fmt: skip
+    assert code in (0, 1)
+    document = json.loads(capsys.readouterr().out)
+    [check] = document["scope"]["table_history"]
+    assert check["held"] is None
+    # The dv table's export in the same directory names no dataset here.
+    assert len(document["scope"]["table_history_unmatched"]) == 1

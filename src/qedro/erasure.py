@@ -36,13 +36,14 @@ from typing import Any
 
 from . import scope as scope_module
 from . import stack as stack_module
-from . import tablemetadata, words
+from . import tablehistory, tablemetadata, words
 from .config import Config, Controller
 from .events import Event
 from .mark import Completeness
 from .ropa import Provenance
 from .signoff import Standing
 from .sources import ReadReport, read_facts, utc
+from .tablehistory import TableHistory
 from .tablemetadata import TableMetadata
 from .words import count, plural
 
@@ -268,6 +269,23 @@ class HistoryCheck:
 
 
 @dataclass(frozen=True)
+class DeltaCheck:
+    """What a Delta table's history says of the files it used before the erasure (#81)."""
+
+    dataset: str
+    file: str
+    #: The newest version the export holds, which is when it describes the table.
+    updated: datetime
+    #: What the files are measured against, as for `HistoryCheck`.
+    boundary: datetime
+    boundary_from: str
+    #: Why the files from before may still be there, or "" when the history shows
+    #: them removed; and which versions removed them, said either way.
+    held: str = ""
+    gone: str = ""
+
+
+@dataclass(frozen=True)
 class Scope(scope_module.Scope):
     """What the erasure run looked at, and what it could never have looked at."""
 
@@ -291,6 +309,10 @@ class Scope(scope_module.Scope):
     #: that no dataset in the events is at (#75).
     history_checked: tuple[HistoryCheck, ...] = ()
     metadata_unmatched: tuple[str, ...] = ()
+    #: Delta tables checked against their history export, and the exports given that
+    #: name a table no dataset in the events is (#81).
+    delta_checked: tuple[DeltaCheck, ...] = ()
+    history_unmatched: tuple[str, ...] = ()
 
     OUT_OF_VIEW = (
         "This record covers datasets, not rows. It can show that a dataset descends "
@@ -353,6 +375,20 @@ class Scope(scope_module.Scope):
             )
         for check in self.history_checked:
             out.append(("table metadata", _check_text(check)))
+        for delta in self.delta_checked:
+            out.append(("table history", _delta_text(delta)))
+        if self.history_unmatched:
+            n = len(self.history_unmatched)
+            out.append(
+                (
+                    "table history",
+                    (
+                        f"{words.codes(self.history_unmatched)} {plural(n, 'is', 'are')} the "
+                        f"history of {plural(n, 'a table', 'tables')} no dataset in the events "
+                        "is, so not used"
+                    ),
+                )
+            )
         if self.metadata_unmatched:
             n = len(self.metadata_unmatched)
             out.append(
@@ -495,11 +531,13 @@ def build(
     until: datetime | None = None,
     depth: int = DEPTH,
     tables: Sequence[TableMetadata] = (),
+    histories: Sequence[TableHistory] = (),
 ) -> Record:
     """Walk forwards from *dataset* through everything derived from it.
 
     *tables* is Iceberg table metadata a user handed qedro (#75), which says whether
-    a table that keeps history still keeps a snapshot from before the erasure.
+    a table that keeps history still keeps a snapshot from before the erasure;
+    *histories* is the same for Delta, a table's `DESCRIBE HISTORY` export (#81).
     """
     events = list(events)
     tombstone = find_tombstone(events, dataset, since=since)
@@ -570,14 +608,26 @@ def build(
     ]
     locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
     checked: list[HistoryCheck] = []
+    delta_checked: list[DeltaCheck] = []
     unchecked: list[tuple[str, str]] = []
     for key, fmt in kept:
         table = tablemetadata.located(tables, locations.get(key, "")) if fmt == "iceberg" else None
-        if table is None or tombstone.at is None:
+        logged = tablehistory.named(histories, key) if fmt == "delta" else None
+        if tombstone.at is None or (table is None and logged is None):
             unchecked.append((key, fmt))
-        else:
-            at, what = _boundary(events, key, tombstone, erased=key == dataset)
+            continue
+        at, what = _boundary(events, key, tombstone, erased=key == dataset)
+        if table is not None:
             checked.append(_check(table, key, at, what))
+        elif logged is not None:
+            examined = tablehistory.examine(logged, at)
+            delta_checked.append(
+                DeltaCheck(
+                    dataset=key, file=logged.file, updated=logged.updated, boundary=at,
+                    boundary_from=what, held=examined.held, gone=examined.gone,
+                )
+            )  # fmt: skip
+    named = {h.file for key in locations if (h := tablehistory.named(histories, key))}
     stored = {location.rstrip("/") for location in locations.values()}
     scope = replace(
         scope,
@@ -586,6 +636,8 @@ def build(
         history_assumed=tuple(key for key, _ in unchecked if _history_assumed(events, key)),
         history_checked=tuple(checked),
         metadata_unmatched=tuple(t.file for t in tables if t.location.rstrip("/") not in stored),
+        delta_checked=tuple(delta_checked),
+        history_unmatched=tuple(h.file for h in histories if h.file not in named),
     )
     return Record(
         controller=config.controller,
@@ -746,6 +798,16 @@ def _check_text(check: HistoryCheck) -> str:
         f"{plural(n, 'snapshot', 'snapshots')} {before}, readable through time travel: "
         f"{snapshots}"
     )
+
+
+def _delta_text(check: DeltaCheck) -> str:
+    """One Delta table checked against its history, for the scope line and the reason."""
+    said = f"{words.code(check.file)}, as of {check.updated.isoformat()}"
+    before = f"the files {words.code(check.dataset)} used before {check.boundary_from}, "
+    before += check.boundary.isoformat()
+    if check.held:
+        return f"{said}: {before}, may still be there: {check.held}"
+    return f"{said}: {before}, are gone: {check.gone}"
 
 
 def _history_text(kept: Sequence[tuple[str, str]]) -> str:
@@ -966,6 +1028,12 @@ def _completeness(
             f"started after the tombstone and never reported completion — "
             f"{plural(n, 'it', 'they')} may or may not have been written"
         )
+
+    for delta in scope.delta_checked:
+        if delta.held:
+            completeness = completeness.degraded(
+                f"{_delta_text(delta)} — the erased rows may be in them until they are removed"
+            )
 
     for check in scope.history_checked:
         if check.kept_before:

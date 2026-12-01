@@ -1,0 +1,214 @@
+[
+  {
+    "version": 3,
+    "timestamp": "2026-12-02 07:50:55+00:00",
+    "userId": "22222222222222",
+    "userName": "erika.mustermann@acme.example",
+    "operation": "VACUUM END",
+    "operationParameters": [
+      [
+        "status",
+        "COMPLETED"
+      ]
+    ],
+    "job": null,
+    "notebook": null,
+    "queryHistoryStatementId": "01f1ee25-15ea-179c-9cdb-42b654346514",
+    "clusterId": null,
+    "readVersion": 2,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": true,
+    "operationMetrics": [
+      [
+        "numDeletedFiles",
+        "0"
+      ],
+      [
+        "numVacuumedDirectories",
+        "1"
+      ]
+    ],
+    "userMetadata": null,
+    "engineInfo": "Databricks-Runtime/19.15.x-aarch64-photon-scala2.13"
+  },
+  {
+    "version": 2,
+    "timestamp": "2026-12-02 07:50:54+00:00",
+    "userId": "22222222222222",
+    "userName": "erika.mustermann@acme.example",
+    "operation": "VACUUM START",
+    "operationParameters": [
+      [
+        "retentionCheckEnabled",
+        "true"
+      ],
+      [
+        "defaultRetentionMillis",
+        "1000"
+      ]
+    ],
+    "job": null,
+    "notebook": null,
+    "queryHistoryStatementId": "01f1ee25-15ea-179c-9cdb-42b654346514",
+    "clusterId": null,
+    "readVersion": 1,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": true,
+    "operationMetrics": [
+      [
+        "numFilesToDelete",
+        "0"
+      ],
+      [
+        "sizeOfDataToDelete",
+        "0"
+      ]
+    ],
+    "userMetadata": null,
+    "engineInfo": "Databricks-Runtime/19.15.x-aarch64-photon-scala2.13"
+  },
+  {
+    "version": 1,
+    "timestamp": "2026-12-02 07:50:39+00:00",
+    "userId": "22222222222222",
+    "userName": "erika.mustermann@acme.example",
+    "operation": "DELETE",
+    "operationParameters": [
+      [
+        "predicate",
+        "[\"(customer_id#14389 = C0001)\"]"
+      ]
+    ],
+    "job": null,
+    "notebook": null,
+    "queryHistoryStatementId": "01f1ee25-0fc6-1143-9369-894415c4db2e",
+    "clusterId": null,
+    "readVersion": 0,
+    "isolationLevel": "WriteSerializable",
+    "isBlindAppend": false,
+    "operationMetrics": [
+      [
+        "numRemovedFiles",
+        "0"
+      ],
+      [
+        "numRemovedBytes",
+        "0"
+      ],
+      [
+        "numCopiedRows",
+        "0"
+      ],
+      [
+        "numDeletionVectorsAdded",
+        "1"
+      ],
+      [
+        "executionTimeMs",
+        "1338"
+      ],
+      [
+        "numDeletionVectorsUpdated",
+        "0"
+      ],
+      [
+        "numAddedFiles",
+        "0"
+      ],
+      [
+        "numDeletionVectorsRemoved",
+        "0"
+      ],
+      [
+        "numAddedChangeFiles",
+        "0"
+      ],
+      [
+        "numDeletedRows",
+        "1"
+      ],
+      [
+        "scanTimeMs",
+        "868"
+      ],
+      [
+        "numAddedBytes",
+        "0"
+      ],
+      [
+        "rewriteTimeMs",
+        "460"
+      ]
+    ],
+    "userMetadata": null,
+    "engineInfo": "Databricks-Runtime/19.15.x-aarch64-photon-scala2.13"
+  },
+  {
+    "version": 0,
+    "timestamp": "2026-12-02 07:50:29+00:00",
+    "userId": "22222222222222",
+    "userName": "erika.mustermann@acme.example",
+    "operation": "CREATE OR REPLACE TABLE AS SELECT",
+    "operationParameters": [
+      [
+        "partitionBy",
+        "[]"
+      ],
+      [
+        "clusterBy",
+        "[]"
+      ],
+      [
+        "description",
+        null
+      ],
+      [
+        "isManaged",
+        "true"
+      ],
+      [
+        "properties",
+        "{\"delta.parquet.compression.codec\":\"zstd\",\"delta.enableDeletionVectors\":\"true\",\"delta.checkpoint.writeStatsAsStruct\":\"true\",\"delta.parquet.format.version\":\"2.12.0\",\"delta.checkpoint.writeStatsAsJson\":\"false\",\"delta.deletedFileRetentionDuration\":\"interval 1 seconds\",\"delta.parquet.format.version.afe.internal\":\"2.12.0\"}"
+      ],
+      [
+        "statsOnLoad",
+        "true"
+      ]
+    ],
+    "job": null,
+    "notebook": null,
+    "queryHistoryStatementId": "01f1ee25-0570-151f-9417-753cc96374e8",
+    "clusterId": null,
+    "readVersion": null,
+    "isolationLevel": "WriteSerializable",
+    "isBlindAppend": false,
+    "operationMetrics": [
+      [
+        "numFiles",
+        "1"
+      ],
+      [
+        "numRemovedFiles",
+        "0"
+      ],
+      [
+        "numRemovedBytes",
+        "0"
+      ],
+      [
+        "numDeletionVectorsRemoved",
+        "0"
+      ],
+      [
+        "numOutputRows",
+        "43"
+      ],
+      [
+        "numOutputBytes",
+        "2589"
+      ]
+    ],
+    "userMetadata": null,
+    "engineInfo": "Databricks-Runtime/19.15.x-aarch64-photon-scala2.13"
+  }
+]

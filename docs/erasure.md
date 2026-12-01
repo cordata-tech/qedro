@@ -96,8 +96,39 @@ $ qedro erasure lineage/ --dataset acme.orders --since 2026-11-29T20:11:12Z \
                   --since, 2026-11-29T20:11:12+00:00
 ```
 
-Delta and Hudi keep their history differently, and stay withheld until something reads
-it.
+**A Delta table's history settles it too** (#81). No single Delta file lists what the
+table still keeps: a version's files stay in storage until `VACUUM` removes them, and
+`VACUUM` keeps every file removed more recently than its retention window, seven days
+by default. The table's history, which `DESCRIBE HISTORY` gives, records what each
+operation did to the files, and that is what qedro reads. Export it as JSON, one file
+per table named after it, `<catalog>.<schema>.<table>.history.json`, and pass the file
+or a directory with `--table-history`; it is matched to a dataset by its Unity Catalog
+name. The files from before the erasure are gone when:
+
+- a write since then removed them, which is the first one reporting `numRemovedFiles`;
+- where that write only marked the rows with deletion vectors, as a `DELETE` does on a
+  table that has them, a later `REORG TABLE … APPLY (PURGE)` rewrote the files, since a
+  `VACUUM` before it removes nothing of the erased rows;
+- and a `VACUUM` completed whose retention window had passed that removal.
+
+Databricks turns deletion vectors on by default: every table dbt made in a capture had
+them (`tests/fixtures/databricks-delta-history`). So an erasure on Databricks usually
+needs a purge and a `VACUUM` a week later before the record can show the rows gone, and
+until then the reason names which of the two is missing. A refused `VERSION AS OF` is not
+evidence of either: Databricks refuses time travel past the retention setting while the
+files are still there.
+
+```console
+$ qedro erasure lineage/ --dataset workspace.crm.customers --since 2026-12-02T07:50:30Z \
+    --table-history histories/
+    table history histories/workspace.crm.customers.history.json, as of …: the files
+                  unity-catalog/workspace.crm.customers used before --since, … may still be
+                  there: DELETE at version 1, … marked rows deleted with deletion vectors,
+                  and no REORG TABLE … APPLY (PURGE) has rewritten their files since, so
+                  the rows are still in the table's current files
+```
+
+Hudi keeps its history differently, and stays withheld until something reads it.
 
 The demo's erasure is a straight chain, so it shows two of those states. The tree at
 the top of this page is the same projection run against `docs/examples/erasure`, a
