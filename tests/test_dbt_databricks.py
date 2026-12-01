@@ -2,9 +2,10 @@
 
 `tests/fixtures/dbt-databricks-1.13` is qedro-lab's four models run with dbt-core 1.12.6,
 dbt-databricks 1.13.0 and openlineage-dbt 1.55.0 on a Databricks SQL warehouse. `dbt-ol`
-names a table `databricks://<host>` + `catalog.schema.table`, with no `symlinks` facet,
-so these tests hold every projection to that name, and to a person finding a table by
-the three-part name they know from the catalog.
+names a table `databricks://<host>` + `catalog.schema.table`, with no `symlinks` facet.
+qedro keys it `unity-catalog/catalog.schema.table`, as it keys the same table from
+openlineage-spark (#79), so these tests hold every projection to that name, and to a
+person finding a table by the three-part name they know from the catalog.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ CONFIG = config.parse("controller: ACME GmbH\n")
 
 
 def table(name: str) -> str:
-    return f"{HOST}/workspace.{name}"
+    return f"unity-catalog/workspace.{name}"
 
 
 def events():
@@ -29,6 +30,12 @@ def events():
     assert (report.events, report.skipped_records) == (16, 0)
     assert report.clean, report.reasons()
     return found
+
+
+def test_the_key_drops_the_host_and_the_location_keeps_it():
+    [written] = [d for e in events() for d in e.outputs if d.name.endswith("crm_customers")][:1]
+    assert written.key == table("acme.crm_customers")
+    assert written.location == f"{HOST}/workspace.acme.crm_customers"
 
 
 class TestTheArt30Record:

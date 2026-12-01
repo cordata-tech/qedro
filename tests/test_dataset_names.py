@@ -116,6 +116,67 @@ class TestTypingADatasetsName:
         ]
 
 
+def dbt(name: str, host: str = "dbc-1.cloud.databricks.com") -> dict:
+    """A table as `dbt-ol` 1.55.0 names it on Databricks: no `symlinks` (#77)."""
+    return {"namespace": f"databricks://{host}", "name": name, "facets": {}}
+
+
+class TestOneUnityCatalogTableWhicheverToolNamesIt:
+    """dbt and a notebook write the same Unity Catalog tables on Databricks, and name
+    them differently: `dbt-ol` as `databricks://<host>` + `catalog.schema.table`, the
+    Spark integration with `unity-catalog` + the same name in `symlinks` (#79)."""
+
+    def test_a_table_dbt_writes_and_a_notebook_reads_is_one_dataset(self):
+        dbt_run = event("r1", "2026-12-01T10:00:00Z", writes=[dbt("qedro_ws.crm.customers")])
+        notebook = event("r2", "2026-12-01T11:00:00Z",
+                         reads=[dataset("9a", "qedro_ws.crm.customers")],
+                         writes=[dataset("9b", "qedro_ws.crm.scores")])  # fmt: skip
+        [written], [read] = dbt_run.outputs, notebook.inputs
+        assert written.key == read.key == "unity-catalog/qedro_ws.crm.customers"
+        # The chain from the notebook's table runs back through dbt's run.
+        chain = provenance.build(
+            [dbt_run, notebook],
+            dataset="unity-catalog/qedro_ws.crm.scores",
+            config=config.parse("controller: ACME GmbH\n"),
+        )
+        assert [s.dataset for s in chain.steps] == [
+            "unity-catalog/qedro_ws.crm.scores",
+            "unity-catalog/qedro_ws.crm.customers",
+        ]
+        assert chain.steps[1].production is not None
+
+    def test_two_workspaces_on_one_metastore_name_one_table(self):
+        one = dbt("qedro_ws.crm.customers", host="dbc-1.cloud.databricks.com")
+        two = dbt("qedro_ws.crm.customers", host="dbc-2.cloud.databricks.com")
+        [a], [b] = (event(r, "2026-12-01T10:00:00Z", writes=[d]).outputs
+                    for r, d in (("r1", one), ("r2", two)))  # fmt: skip
+        assert a.key == b.key == "unity-catalog/qedro_ws.crm.customers"
+
+    def test_the_naming_conventions_spelling_joins_them_too(self):
+        spec = {"namespace": "unitycatalog://dbc-1.cloud.databricks.com:443",
+                "name": "qedro_ws.crm.customers", "facets": {}}  # fmt: skip
+        [written] = event("r1", "2026-12-01T10:00:00Z", writes=[spec]).outputs
+        assert written.key == "unity-catalog/qedro_ws.crm.customers"
+
+    def test_the_host_stays_where_it_was_stored_and_finds_the_table(self):
+        events = [event("r1", "2026-12-01T10:00:00Z", writes=[dbt("qedro_ws.crm.customers")])]
+        [written] = events[0].outputs
+        assert written.location == "databricks://dbc-1.cloud.databricks.com/qedro_ws.crm.customers"
+        assert provenance.resolve(events, written.location) == [written.key]
+
+    def test_a_hive_metastore_table_keeps_its_workspace(self):
+        # The workspace's own metastore is not shared, so the host names the table.
+        for name in ("hive_metastore.crm.customers", "spark_catalog.crm.customers",
+                     "crm.customers"):  # fmt: skip
+            [written] = event("r1", "2026-12-01T10:00:00Z", writes=[dbt(name)]).outputs
+            assert written.key == f"databricks://dbc-1.cloud.databricks.com/{name}"
+
+    def test_another_platforms_three_part_name_keeps_its_namespace(self):
+        other = {"namespace": "snowflake://acme-xy12345", "name": "DB.SCHEMA.T", "facets": {}}
+        [written] = event("r1", "2026-12-01T10:00:00Z", writes=[other]).outputs
+        assert written.key == "snowflake://acme-xy12345/DB.SCHEMA.T"
+
+
 class TestTheDatabricksCapture:
     """`tests/fixtures/databricks-15.4`: four runs of a Databricks job on Runtime 15.4
     with openlineage-spark 1.55.0, every projection over it (#67)."""

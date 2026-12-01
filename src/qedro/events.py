@@ -93,9 +93,15 @@ class Dataset:
         the table's UUID, and its own name only in `symlinks`. Keyed by storage,
         the same table would also appear under the staging location a `CREATE OR
         REPLACE` writes first. `location` keeps where it is stored.
+
+        A Unity Catalog table has one key however an emitter spells its
+        namespace (#79): `unity-catalog` from that Spark integration,
+        `databricks://<workspace host>` from `dbt-ol`, and `unitycatalog://<host>`
+        from the OpenLineage naming conventions all become `unity-catalog`, so a
+        table a notebook and a dbt model both write is one dataset.
         """
-        table = self.table
-        return _joined(*table) if table else self.location
+        namespace, name = self.table or (self.namespace, self.name)
+        return _joined(_unity_catalog(namespace, name), name)
 
     @property
     def location(self) -> str:
@@ -241,6 +247,32 @@ def _joined(namespace: str, name: str) -> str:
     if name.startswith("/"):
         return f"{namespace}{name}"
     return f"{namespace}/{name}"
+
+
+#: How emitters spell a Unity Catalog namespace: the Spark integration's
+#: `unity-catalog`, `dbt-ol`'s `databricks://<host>`, and the naming conventions'
+#: `unitycatalog://<host>`.
+_UNITY_CATALOG = ("unity-catalog", "databricks://", "unitycatalog://")
+
+#: Catalogs in those namespaces that are not Unity Catalog: the workspace's own
+#: Hive metastore, under its two names. Its tables belong to one workspace, so the
+#: host is part of what names them and they keep their namespace.
+_WORKSPACE_LOCAL = ("hive_metastore", "spark_catalog")
+
+
+def _unity_catalog(namespace: str, name: str) -> str:
+    """`unity-catalog` for a Unity Catalog table's namespace, however spelled.
+
+    Unity Catalog names a table `catalog.schema.table`, unique in its metastore
+    whichever workspace host reaches it, so the host is dropped. Only a three-part
+    name outside the Hive metastore is one; any other keeps its namespace.
+    """
+    if not namespace.startswith(_UNITY_CATALOG):
+        return namespace
+    parts = name.split(".")
+    if len(parts) != 3 or not all(parts) or parts[0].lower() in _WORKSPACE_LOCAL:
+        return namespace
+    return "unity-catalog"
 
 
 def _facet(facets: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
