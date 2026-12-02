@@ -8,25 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
-- **A Delta table's history says whether an erasure is gone from its files**: `qedro
-  erasure --table-history`, the table's `DESCRIBE HISTORY` exported as
-  `<catalog>.<schema>.<table>.history.json`, matched by its Unity Catalog name (#81).
-  The files from before the erasure are gone once a write removed them, a `REORG … APPLY
-  (PURGE)` rewrote them where the write only added deletion vectors, and a completed
-  `VACUUM` had a retention window past that; otherwise the record withholds the mark
-  naming which step is missing. Databricks gives new tables deletion vectors, so a
-  `DELETE` alone leaves the rows in the files. The JSON gains `scope.table_history` and
-  `scope.table_history_unmatched`.
+## 0.38.0 — 2026-12-02
 
-- **dbt on Databricks is tested against a real capture**: openlineage-dbt 1.55.0 with
-  dbt-databricks 1.13.0 on a SQL warehouse, read by every projection, with a Unity
-  Catalog tag export classifying its tables (#77).
-- **An erasure counts a Unity Catalog table as Delta when no event names its format**
-  (#80). `dbt-ol` on Databricks names none, so a table dbt built there read as keeping no
-  history although Delta keeps earlier versions readable. Such a table now withholds the
-  mark with the other formats that keep history, unless an event names another format
-  or dbt says it is a view, and the reason and the JSON (`"assumed": true`) say the
-  format was assumed.
 - **A Unity Catalog table is one dataset whichever tool wrote it** (#79). `dbt-ol` names
   it `databricks://<host>` + `catalog.schema.table`, Spark `unity-catalog` + the same
   name, and the OpenLineage naming conventions `unitycatalog://<host>`; all three are
@@ -36,6 +19,24 @@ before `1.0`.
   their host. **A record of dbt on Databricks written by 0.37.0 or earlier names its
   tables differently**, so `qedro diff` against it reports them as changed, and a
   sign-off on it is reopened.
+- **An erasure counts a Unity Catalog table as Delta when no event names its format**
+  (#80). `dbt-ol` on Databricks names none, so a table dbt built there read as keeping no
+  history although Delta keeps earlier versions readable. Such a table now withholds the
+  mark with the other formats that keep history, unless an event names another format
+  or dbt says it is a view, and the reason and the JSON (`"assumed": true`) say the
+  format was assumed.
+- **A Delta table's history says whether an erasure is gone from its files**: `qedro
+  erasure --table-history`, the table's `DESCRIBE HISTORY` exported as
+  `<catalog>.<schema>.<table>.history.json`, matched by its Unity Catalog name (#81).
+  The files from before the erasure are gone once a write removed them, a `REORG … APPLY
+  (PURGE)` rewrote them where the write only added deletion vectors, and a completed
+  `VACUUM` had a retention window past that; otherwise the record withholds the mark
+  naming which step is missing. Databricks gives new tables deletion vectors, so a
+  `DELETE` alone leaves the rows in the files. The JSON gains `scope.table_history` and
+  `scope.table_history_unmatched`.
+- **dbt on Databricks is tested against a real capture**: openlineage-dbt 1.55.0 with
+  dbt-databricks 1.13.0 on a SQL warehouse, read by every projection, with a Unity
+  Catalog tag export classifying its tables (#77).
 
 ## 0.37.0 — 2026-11-30
 
