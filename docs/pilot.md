@@ -52,7 +52,7 @@ warehouse:
 
 | A step that runs as | Emits OpenLineage through | Tested against a real capture |
 |---|---|---|
-| a dbt model on Snowflake | `dbt-ol`, which supports Snowflake, naming tables `snowflake://<account>` + `DB.SCHEMA.TABLE` | **not yet**: dbt is captured on DuckDB and on Postgres, not on Snowflake |
+| a dbt model on Snowflake | `dbt-ol`, naming tables `snowflake://<ORG-ACCOUNT>` + `DATABASE.schema.table` in dbt's case | **yes**, dbt-snowflake 1.12 on a trial account (#78); type a table's name as dbt wrote it, not as Snowflake shows it (#85); object tags are not read (#86), and an erasure does not yet count Time Travel (#87) |
 | a dbt model on Databricks | `dbt-ol`, naming tables `databricks://<host>` + `catalog.schema.table` | **yes**, dbt-databricks 1.13 on a SQL warehouse (#77), named as Spark names the same table (#79); an erasure counts its tables as Delta (#80), and a `DESCRIBE HISTORY` export settles whether the erased rows are gone (#81) |
 | a notebook or job on Databricks classic compute | openlineage-spark, installed on the cluster by an init script | **yes**, Runtime 15.4 (#67); tables are named by their Unity Catalog name |
 | a job on Databricks serverless compute, or a Databricks SQL warehouse query | nothing: the Spark listener cannot be installed there | not seen by qedro (#76) |
@@ -269,7 +269,7 @@ and each output names them rather than filling them in:
   categories are tags in Unity Catalog, export `information_schema.table_tags` and
   `column_tags` as JSON lines and pass them with `--tags`; the record labels each value
   as from the export and withholds the mark, since an export says what the catalog held
-  when it was made. Snowflake's object tags are not read yet.
+  when it was made. Snowflake's object tags are not read yet (#86).
 - **The provenance chain may name no commit.** It needs `sourceCodeLocation`, which
   none of the captured integrations sent.
 - **Erasure usually needs `--since`.** Only the Spark capture carried
@@ -292,6 +292,14 @@ and each output names them rather than filling them in:
   the rows in the files until `REORG TABLE … APPLY (PURGE)` and a `VACUUM` past the
   retention window, seven days by default, remove them; the record names which is
   missing.
+- **On Snowflake, an erasure can show the mark too early.** Snowflake keeps a
+  table's earlier versions readable through Time Travel, for up to a day on the
+  transient tables dbt builds by default and up to 90 days on a permanent table, and
+  qedro does not count that yet (#87). Until it does, check the tables' retention
+  yourself before relying on a record that earned the mark.
+- **On Snowflake, give `--dataset` the name as dbt wrote it**, for example
+  `ACME_PROBE.acme.crm_customers`, or the table's name alone. The upper-case name
+  Snowsight shows is not found yet (#85).
 
 ## Telling us how it went
 

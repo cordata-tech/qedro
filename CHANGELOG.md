@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- **dbt on Snowflake is tested against a real capture**: openlineage-dbt 1.55.0 with
+  dbt-snowflake 1.12.5 on a trial account, read by every projection, with Snowflake's
+  own tag views and `ACCESS_HISTORY` for the same run kept beside it (#78). The
+  capture showed three gaps, each with an issue: a table's name as Snowflake shows it
+  is not found by `--dataset` (#85), `--tags` does not read Snowflake's tag export
+  (#86), and an erasure does not count Time Travel (#87).
+
 ## 0.38.0 — 2026-12-02
 
 - **A Unity Catalog table is one dataset whichever tool wrote it** (#79). `dbt-ol` names
