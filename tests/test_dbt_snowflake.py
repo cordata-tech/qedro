@@ -4,12 +4,12 @@
 1.12.7, dbt-snowflake 1.12.5 and openlineage-dbt 1.55.0 on a Snowflake trial account.
 `dbt-ol` names a table `snowflake://<ORG-ACCOUNT>` + `DATABASE.schema.table`, the
 database as the profile spells it and the rest as dbt writes it, where Snowflake keeps
-`DATABASE.SCHEMA.TABLE`. `tests/fixtures/dbt-snowflake-1.12-account` is Snowflake's own
-record of the same run: its tag views and `ACCESS_HISTORY`.
+`DATABASE.SCHEMA.TABLE`; qedro keys it in Snowflake's case, so a name typed in any case
+finds it (#85). `tests/fixtures/dbt-snowflake-1.12-account` is Snowflake's own record of
+the same run: its tag views and `ACCESS_HISTORY`.
 
-The tests hold every projection to the capture as it stands. Two are expected to fail
-until their issue is closed, strictly, so the day one passes it says so: a name typed as
-Snowflake shows it (#85), and Snowflake's tag export (#86).
+The tests hold every projection to the capture as it stands, and `--tags` to both of
+Snowflake's tag exports for it (#86).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from qedro import config, erasure, provenance, quality, tagexport, vocabulary
+from qedro import config, erasure, provenance, quality, render, tagexport, vocabulary
 from qedro.ropa import build
 from qedro.sources import read_dir
 
@@ -32,7 +32,8 @@ MODELS = ("billing_invoices", "crm_consent_state", "crm_customer_segments", "crm
 
 
 def table(name: str) -> str:
-    return f"{NAMESPACE}/ACME_PROBE.{name}"
+    """A table's key, in Snowflake's case (#85)."""
+    return f"{NAMESPACE}/ACME_PROBE.{name.upper()}"
 
 
 def events():
@@ -46,10 +47,22 @@ def exported(name: str) -> list[dict]:
     return json.loads((ACCOUNT_RECORD / name).read_text())
 
 
+def snowflake_tags(export: str) -> tagexport.TagExport:
+    """One of Snowflake's tag exports for the run, read as `--tags` reads it (#86)."""
+    found = tagexport.load([str(ACCOUNT_RECORD / "tags" / export)])
+    assert found is not None
+    return found
+
+
 class TestWhatDbtOlSends:
     def test_a_table_is_named_with_the_case_dbt_wrote_it_in(self):
         written = {(d.namespace, d.name) for e in events() for d in e.outputs}
         assert written == {(NAMESPACE, f"ACME_PROBE.acme.{m}") for m in MODELS}
+
+    def test_the_key_is_in_snowflakes_case_and_the_location_as_sent(self):
+        [written] = [d for e in events() for d in e.outputs if d.name.endswith("crm_customers")][:1]
+        assert written.key == f"{NAMESPACE}/ACME_PROBE.ACME.CRM_CUSTOMERS"
+        assert written.location == f"{NAMESPACE}/ACME_PROBE.acme.crm_customers"
 
     def test_two_runs_name_every_job_and_dataset_the_same_way(self):
         def named(run_events):
@@ -82,22 +95,49 @@ class TestTheArt30Record:
         record = build(events(), config=CONFIG, vocabulary=vocabulary.load())
         assert record.scope.parents == ("acme/dbt-run-acme",)
 
-    @pytest.mark.xfail(strict=True, reason="#86: --tags reads no Snowflake export yet")
-    def test_snowflakes_own_tag_export_classifies_the_table(self):
-        tags = tagexport.load([str(ACCOUNT_RECORD / "tags" / "information_schema.json")])
+    @pytest.mark.parametrize("export", ["information_schema.json", "account_usage.json"])
+    def test_snowflakes_own_tag_export_classifies_the_table(self, export):
+        tags = snowflake_tags(export)
         record = build(events(), config=CONFIG, vocabulary=vocabulary.load(), tags=tags)
         [customers] = [a for a in record.activities if a.name.endswith(".crm_customers")]
         assert table("acme.crm_customers") not in customers.unclassified
+        assert "contact (tag export)" in render.FORMATS["text"](record)
+
+    def test_the_column_functions_tags_are_read_once_each(self):
+        # 14 rows: the table's two tags, the one set on `email`, and 11 repetitions of
+        # the table's tags on its columns, which say nothing the table's own rows do not.
+        tags = snowflake_tags("information_schema.json")
+        assert sorted((t.table, t.key, t.value, t.field) for t in tags.tags) == [
+            ("ACME_PROBE.ACME.CRM_CUSTOMERS", "data_category", "contact", ""),
+            ("ACME_PROBE.ACME.CRM_CUSTOMERS", "data_category", "contact", "EMAIL"),
+            ("ACME_PROBE.ACME.CRM_CUSTOMERS", "subject_type", "customer", ""),
+        ]
+        assert (tags.repeated, tags.gone) == (11, 0)
+
+    def test_the_account_view_leaves_out_the_table_dbt_replaced(self):
+        tags = snowflake_tags("account_usage.json")
+        assert len(tags.tags) == 3
+        assert (tags.repeated, tags.gone) == (0, 2)
+        record = build(events(), config=CONFIG, vocabulary=vocabulary.load(), tags=tags)
+        line = dict(record.scope.lines())["tag export"]
+        assert "2 tags are on a table that no longer exists" in line
 
 
 class TestTheOtherProjections:
-    @pytest.mark.parametrize("typed", ["ACME_PROBE.acme.crm_customers", "crm_customers"])
-    def test_the_name_dbt_ol_sent_or_the_bare_table_finds_it(self, typed):
+    @pytest.mark.parametrize(
+        "typed",
+        [
+            "ACME_PROBE.ACME.CRM_CUSTOMERS",  # as Snowsight shows it
+            "ACME_PROBE.acme.crm_customers",  # as dbt-ol sent it
+            "acme_probe.acme.crm_customers",
+            "acme.crm_customers",
+            "crm_customers",
+            f"{NAMESPACE}/ACME_PROBE.acme.crm_customers",  # the location, as sent
+            "snowflake://acmeorg-ac00000/acme_probe.acme.crm_customers",
+        ],
+    )
+    def test_a_name_typed_in_any_case_finds_the_table(self, typed):
         assert provenance.resolve(events(), typed) == [table("acme.crm_customers")]
-
-    @pytest.mark.xfail(strict=True, reason="#85: names are matched with dbt's case")
-    def test_the_name_as_snowflake_shows_it_finds_the_table(self):
-        assert provenance.resolve(events(), "ACME_PROBE.ACME.CRM_CUSTOMERS") != []
 
     def test_the_provenance_chain_runs_back_to_the_seeded_tables(self):
         chain = provenance.build(

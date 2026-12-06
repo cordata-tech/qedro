@@ -99,8 +99,14 @@ class Dataset:
         `databricks://<workspace host>` from `dbt-ol`, and `unitycatalog://<host>`
         from the OpenLineage naming conventions all become `unity-catalog`, so a
         table a notebook and a dbt model both write is one dataset.
+
+        A Snowflake table has one key whatever case it is named in (#85): `dbt-ol`
+        writes the database as the profile spells it and the schema and table as dbt
+        does, `ACME_PROBE.acme.orders`, where Snowflake stores and returns
+        `ACME_PROBE.ACME.ORDERS`. The key takes Snowflake's own rule (`snowflake`).
         """
         namespace, name = self.table or (self.namespace, self.name)
+        namespace, name = snowflake(namespace, name)
         return _joined(_unity_catalog(namespace, name), name)
 
     @property
@@ -273,6 +279,43 @@ def _unity_catalog(namespace: str, name: str) -> str:
     if len(parts) != 3 or not all(parts) or parts[0].lower() in _WORKSPACE_LOCAL:
         return namespace
     return "unity-catalog"
+
+
+#: OpenLineage's namespace for Snowflake, `snowflake://{organization}-{account}` or
+#: the legacy account locator; both are case-insensitive in Snowflake.
+_SNOWFLAKE = "snowflake://"
+
+
+def snowflake(namespace: str, name: str) -> tuple[str, str]:
+    """A Snowflake dataset's namespace and name as Snowflake resolves them (#85).
+
+    Snowflake upper-cases an identifier that is not quoted, so `acme.orders`,
+    `ACME.Orders` and `ACME.ORDERS` are one table, and it returns that table as
+    `ACME.ORDERS` from its own views. The account in the namespace is upper-cased
+    too. A part in double quotes is a quoted identifier, which Snowflake keeps as
+    written, and is left as it is. Any other namespace is returned unchanged.
+    """
+    if not namespace.lower().startswith(_SNOWFLAKE):
+        return namespace, name
+    account = namespace[len(_SNOWFLAKE) :]
+    parts = [p if p.startswith('"') and p.endswith('"') and len(p) > 1 else p.upper()
+             for p in _identifiers(name)]  # fmt: skip
+    return _SNOWFLAKE + account.upper(), ".".join(parts)
+
+
+def _identifiers(name: str) -> list[str]:
+    """The dot-separated parts of a Snowflake name, a dot inside quotes kept."""
+    parts, current, quoted = [], "", False
+    for char in name:
+        if char == '"':
+            quoted = not quoted
+        if char == "." and not quoted:
+            parts.append(current)
+            current = ""
+        else:
+            current += char
+    parts.append(current)
+    return parts
 
 
 def _facet(facets: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:

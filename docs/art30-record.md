@@ -214,6 +214,30 @@ is listed on the `tag export` line rather than attached to anything, so a misspe
 export is visible. A tag on a column classifies its table, and the column's name stays
 out of the record. The reasoning is on [#71](https://github.com/cordata-tech/qedro/issues/71).
 
+**Snowflake** keeps classification as object tags and returns them from
+`TAG_REFERENCES`: the database's `INFORMATION_SCHEMA.TAG_REFERENCES` and
+`TAG_REFERENCES_ALL_COLUMNS` functions, or the account-wide
+`SNOWFLAKE.ACCOUNT_USAGE.TAG_REFERENCES` view, which lags by up to two hours. `--tags`
+reads either as Snowflake returns it, a JSON array or JSON lines, recognising its
+columns (#86). Snowflake names the table and the tag upper-case, as it stores an
+identifier that was not quoted; qedro keys a Snowflake table the same way (#85), and a
+tag's name is read lower-case, as a vocabulary writes its keys. Two kinds of row are
+counted on the `tag export` line and not used: the column functions repeat a table's
+tag on every column as `INHERITED`, and the account view keeps the tags of a table that
+no longer exists, as dbt replaces one on every run, with `OBJECT_DELETED` set:
+
+```console
+$ qedro ropa tests/fixtures/dbt-snowflake-1.12 \
+    --tags tests/fixtures/dbt-snowflake-1.12-account/tags/information_schema.json
+    categories    contact (tag export)
+    subjects      customer (tag export)
+    ...
+    tag export    tests/fixtures/dbt-snowflake-1.12-account/tags/information_schema.json:
+                  3 tags on 1 table, read as what the catalog held when it was exported,
+                  not as evidence from a run; 11 rows repeat a table's tag on one of its
+                  columns (INHERITED), so they are not counted again
+```
+
 ## What only a person can say
 
 Two of the seven Art. 30(1) items are not in any event and never will be: (d) the

@@ -42,7 +42,7 @@ from . import scope as scope_module
 from . import stack as stack_module
 from . import words
 from .config import Config, Controller
-from .events import Event
+from .events import Event, snowflake
 from .mark import Completeness
 from .quality import Check, once_per_run, reported_checks
 from .signoff import Standing
@@ -365,6 +365,14 @@ def resolve(events: Iterable[Event], wanted: str) -> list[str]:
     keys = {d.key for d in datasets}
     if wanted in keys:
         return [wanted]
+    # A Snowflake key is in Snowflake's case (#85), so a full key typed in another
+    # case is folded the same way before it is looked up.
+    scheme, sep, rest = wanted.partition("://")
+    if sep and f"{scheme}://".lower() == "snowflake://":
+        account, _, name = rest.partition("/")
+        folded = "/".join(snowflake(f"snowflake://{account}", name))
+        if folded in keys:
+            return [folded]
 
     # The spelling before #23, `file//data/x`, was never published; it still
     # finds its dataset so a note of it does not read as *nothing produced it*.
@@ -378,7 +386,13 @@ def resolve(events: Iterable[Event], wanted: str) -> list[str]:
     if stored:
         return stored
 
-    by_name = sorted(k for k in keys if k.rsplit("/", 1)[-1] == wanted)
+    def typed(key: str) -> str:
+        """*wanted* as *key*'s platform would resolve it: Snowflake's case (#85)."""
+        if key.startswith("snowflake://"):
+            return snowflake("snowflake://", wanted)[1]
+        return wanted
+
+    by_name = sorted(k for k in keys if k.rsplit("/", 1)[-1] == typed(k))
     if by_name:
         return by_name
 
@@ -386,7 +400,7 @@ def resolve(events: Iterable[Event], wanted: str) -> list[str]:
     # Unity Catalog `main.sales.orders`, so what somebody types is the end of it,
     # `orders` or `sales.orders`, matched at a dot. Tried last, so a fully
     # qualified name still wins outright.
-    return sorted(k for k in keys if k.rsplit("/", 1)[-1].endswith("." + wanted))
+    return sorted(k for k in keys if k.rsplit("/", 1)[-1].endswith("." + typed(k)))
 
 
 def build(

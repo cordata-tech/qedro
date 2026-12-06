@@ -21,8 +21,8 @@ has been closed.
 - **Tables are named `snowflake://<ORG-ACCOUNT>` + `DATABASE.schema.table`**: the
   database as the dbt profile spells it, the schema and table as dbt writes them, so
   `ACME_PROBE.acme.crm_customers`. Snowflake itself stores and returns
-  `ACME_PROBE.ACME.CRM_CUSTOMERS`, and qedro matches the name exactly (#85). No
-  `symlinks`, `storage` or `catalog` facet.
+  `ACME_PROBE.ACME.CRM_CUSTOMERS`; qedro keys it that way, so `--dataset` finds it
+  typed in any case (#85). No `symlinks`, `storage` or `catalog` facet.
 - **Jobs are dbt nodes**, named `database.schema.project.model` in the namespace
   `OPENLINEAGE_NAMESPACE` gave (`acme`), each with a `parent` run facet naming the
   command's run, `dbt-run-acme`, and `externalQuery` naming Snowflake's query id, which

@@ -556,6 +556,10 @@ def _(record: Record, *, indent: int = 2) -> str:
                     "tables": record.scope.tag_export.tables,
                     "unmatched": list(record.scope.tag_export.unmatched),
                     "no_value": record.scope.tag_export.no_value,
+                    # Snowflake rows passed over (#86): `INHERITED` repetitions of a
+                    # table's tag, and tags on a table that no longer exists.
+                    "repeated": record.scope.tag_export.repeated,
+                    "gone": record.scope.tag_export.gone,
                 }
             ),
             # Jobs a rule left out as processing no personal data, with its reason

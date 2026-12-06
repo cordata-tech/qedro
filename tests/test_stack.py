@@ -103,7 +103,7 @@ class TestTheConfig:
 class TestTheStackOfADataset:
     def test_both_sides_join_with_a_dot(self):
         found = stack.of(
-            [event(integration="DBT", namespace="snowflake://acme")], "snowflake://acme/orders"
+            [event(integration="DBT", namespace="snowflake://acme")], "snowflake://ACME/ORDERS"
         )
         assert found.describe() == "dbt · Snowflake"
 
@@ -136,7 +136,7 @@ class TestKinds:
 
     def test_each_label_has_the_kind_of_thing_it_is(self):
         found = stack.of(
-            [event(integration="DBT", namespace="snowflake://acme")], "snowflake://acme/orders"
+            [event(integration="DBT", namespace="snowflake://acme")], "snowflake://ACME/ORDERS"
         )
         assert (found.ran_on_kind, found.stored_in_kind) == ("transformation", "database")
 

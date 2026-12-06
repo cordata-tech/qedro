@@ -8,12 +8,26 @@ before `1.0`.
 
 ## Unreleased
 
+- **A Snowflake table is one dataset whatever case it is named in** (#85). `dbt-ol`
+  writes the database as the profile spells it and the schema and table as dbt does,
+  `ACME_PROBE.acme.orders`, where Snowflake stores and returns `ACME_PROBE.ACME.ORDERS`.
+  qedro now keys a `snowflake://` dataset as Snowflake resolves it, the account and
+  every unquoted part upper-cased and a quoted part kept as written, and `--dataset`
+  finds it typed in any case; the location keeps the name as sent. **A record over
+  Snowflake written by 0.38.0 or earlier names its tables differently**, so `qedro diff`
+  against it reports them as changed, and a sign-off on it is reopened.
+- **`--tags` reads Snowflake's object tags** (#86), exported from `TAG_REFERENCES` in
+  the database's `INFORMATION_SCHEMA` or in `SNOWFLAKE.ACCOUNT_USAGE`, as Snowflake
+  returns them. It reads a JSON array as well as JSON lines, for any catalog. A table's
+  tag that Snowflake repeats on each column, and a tag on a table that no longer exists,
+  are counted on the scope's `tag export` line and not used; the JSON gains
+  `scope.tag_export.repeated` and `scope.tag_export.gone`.
 - **dbt on Snowflake is tested against a real capture**: openlineage-dbt 1.55.0 with
   dbt-snowflake 1.12.5 on a trial account, read by every projection, with Snowflake's
   own tag views and `ACCESS_HISTORY` for the same run kept beside it (#78). The
-  capture showed three gaps, each with an issue: a table's name as Snowflake shows it
-  is not found by `--dataset` (#85), `--tags` does not read Snowflake's tag export
-  (#86), and an erasure does not count Time Travel (#87).
+  capture showed three gaps, each with an issue: a table's name in Snowflake's case
+  (#85) and Snowflake's tag export (#86), both above, and Time Travel in an erasure
+  (#87).
 
 ## 0.38.0 — 2026-12-02
 

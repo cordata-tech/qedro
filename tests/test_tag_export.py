@@ -112,7 +112,7 @@ class TestReadingAnExport:
         ("content", "says"),
         [
             ("not json\n", "line 1: not a JSON object"),
-            ("[1, 2]\n", "line 1: a row of a tag export is a JSON object"),
+            ("[1, 2]\n", "row 1: a row of a tag export is a JSON object"),
             ('{"table_name": "t", "tag_value": "v"}\n', "needs tag_name"),
             ('{"table_name": "t", "tag_name": "k", "tag_value": 3}\n', "tag_value is a string"),
         ],
@@ -186,6 +186,8 @@ class TestTheDatabricksRecord:
             "tables": 3,
             "unmatched": [],
             "no_value": 0,
+            "repeated": 0,
+            "gone": 0,
         }
 
 
@@ -294,3 +296,94 @@ class TestTheCommandLine:
 
         assert counts("--tags", EXPORT)["stale"] == 0
         assert counts()["stale"] == 6
+
+
+def snowflake_row(**fields) -> dict:
+    """A row as Snowflake's TAG_REFERENCES returns it (`dbt-snowflake-1.12-account`)."""
+    row = {
+        "TAG_DATABASE": "ACME", "TAG_SCHEMA": "GOVERNANCE", "TAG_NAME": "DATA_CATEGORY",
+        "TAG_VALUE": "contact", "OBJECT_DATABASE": "ACME", "OBJECT_SCHEMA": "CRM",
+        "OBJECT_NAME": "CUSTOMERS", "DOMAIN": "TABLE", "COLUMN_NAME": None,
+        "APPLY_METHOD": "MANUAL",
+    }  # fmt: skip
+    return {**row, **fields}
+
+
+class TestASnowflakeExport:
+    """Snowflake's object tags, in the shape Snowflake returns them (#86)."""
+
+    def load(self, tmp_path, *rows):
+        path = tmp_path / "tag_references.json"
+        path.write_text(json.dumps(list(rows)), encoding="utf-8")
+        found = tagexport.load([str(path)])
+        assert found is not None
+        return found
+
+    def test_a_row_names_its_table_in_full_and_its_tag_as_a_vocabulary_does(self, tmp_path):
+        [tag] = self.load(tmp_path, snowflake_row()).tags
+        assert (tag.table, tag.key, tag.value, tag.field) == (
+            "ACME.CRM.CUSTOMERS", "data_category", "contact", "",
+        )  # fmt: skip
+
+    def test_a_quoted_tag_name_keeps_its_case(self, tmp_path):
+        [tag] = self.load(tmp_path, snowflake_row(TAG_NAME="DataCategory")).tags
+        assert tag.key == "DataCategory"
+
+    def test_a_column_tag_names_its_column(self, tmp_path):
+        [tag] = self.load(tmp_path, snowflake_row(DOMAIN="COLUMN", COLUMN_NAME="EMAIL")).tags
+        assert tag.field == "EMAIL"
+
+    def test_a_tag_a_column_inherits_from_its_table_is_counted_not_read(self, tmp_path):
+        found = self.load(
+            tmp_path,
+            snowflake_row(),
+            snowflake_row(DOMAIN="COLUMN", COLUMN_NAME="NAME", APPLY_METHOD="INHERITED"),
+        )
+        assert (len(found.tags), found.repeated) == (1, 1)
+
+    def test_a_tag_on_a_table_that_no_longer_exists_is_counted_not_read(self, tmp_path):
+        found = self.load(
+            tmp_path, snowflake_row(), snowflake_row(OBJECT_DELETED="2026-12-05 18:44:32+00:00")
+        )
+        assert (len(found.tags), found.gone) == (1, 1)
+
+    def test_it_finds_a_snowflake_dataset_dbt_ol_named_in_another_case(self, tmp_path):
+        found = self.load(tmp_path, snowflake_row())
+        assert found.on("snowflake://ACME-XY12345/ACME.CRM.CUSTOMERS")
+        event = parse_event({
+            "eventType": "COMPLETE", "eventTime": "2026-12-05T18:44:00Z", "run": {"runId": "r"},
+            "job": {"namespace": "acme", "name": "customers"}, "inputs": [],
+            "outputs": [{"namespace": "snowflake://acme-xy12345", "name": "ACME.crm.customers"}],
+        })  # fmt: skip
+        record = build([event], config=CONFIG, vocabulary=WORDS, tags=found)
+        [activity] = record.activities
+        assert activity.unclassified == ()
+
+    def test_a_row_without_its_table_is_an_error_naming_the_row(self, tmp_path):
+        with pytest.raises(ConfigError, match="row 1: a Snowflake tag row needs OBJECT_NAME"):
+            self.load(tmp_path, snowflake_row(OBJECT_NAME=None))
+
+    def test_the_json_and_the_scope_line_say_what_was_passed_over(self, tmp_path):
+        found = self.load(
+            tmp_path,
+            snowflake_row(),
+            snowflake_row(DOMAIN="COLUMN", COLUMN_NAME="NAME", APPLY_METHOD="INHERITED"),
+            snowflake_row(OBJECT_DELETED="2026-12-05 18:44:32+00:00"),
+        )
+        record = build([], config=CONFIG, vocabulary=WORDS, tags=found)
+        exported = json.loads(render.FORMATS["json"](record))["scope"]["tag_export"]
+        assert (exported["repeated"], exported["gone"]) == (1, 1)
+        line = dict(record.scope.lines())["tag export"]
+        assert "1 row repeats a table's tag on one of its columns" in line
+        assert "1 tag is on a table that no longer exists" in line
+
+
+class TestAnExportAsAJsonArray:
+    def test_rows_in_the_views_shape_are_read_from_an_array_too(self, tmp_path):
+        path = tmp_path / "table_tags.json"
+        path.write_text(json.dumps([
+            {"catalog_name": "w", "schema_name": "s", "table_name": "t",
+             "tag_name": "data_category", "tag_value": "contact"},
+        ]), encoding="utf-8")  # fmt: skip
+        [tag] = tagexport.load([str(path)]).tags
+        assert tag.table == "w.s.t"

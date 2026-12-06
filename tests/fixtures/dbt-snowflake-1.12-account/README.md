@@ -21,6 +21,6 @@ events (`ACMEORG-AC00000`); the user is the probe's service user, `PROBE_USER`.
   on the first, `REPLACE` on the second), and one `SELECT` per dbt test. Objects are
   named upper-case. The seed loads' query text holds qedro-lab's fictitious customers.
 
-None of these is read by qedro yet: `--tags` expects another shape (#86), and nothing
-reads `ACCESS_HISTORY` (#76). They are here so that work is built against what Snowflake
-returns.
+`--tags` reads both tag exports as they are (#86), and the tests hold it to them.
+Nothing reads `ACCESS_HISTORY` yet (#76); it is here so that work is built against
+what Snowflake returns.

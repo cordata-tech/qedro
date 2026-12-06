@@ -8,12 +8,28 @@ views with the catalog's own tools, as JSON lines, and `--tags` reads the export
 Nothing here connects to a catalog, so qedro stays read-only by construction, and
 the export is a file a reviewer can keep beside the record it classified.
 
-**What it reads:** one JSON object per line, in the shape of those views:
-`table_name`, `tag_name` and `tag_value`, with `catalog_name` and `schema_name`
-naming the table in full and `column_name` when the tag is on a column. A path
-may be a file or a directory, as Spark writes one, whose `.json`, `.jsonl` and
-`.ndjson` files are read in name order and whose `_SUCCESS` and other files
-beginning with `_` or `.` are passed over.
+**What it reads:** one JSON object per line, or a JSON array of them, in the
+shape of those views: `table_name`, `tag_name` and `tag_value`, with
+`catalog_name` and `schema_name` naming the table in full and `column_name` when
+the tag is on a column. A path may be a file or a directory, as Spark writes one,
+whose `.json`, `.jsonl` and `.ndjson` files are read in name order and whose
+`_SUCCESS` and other files beginning with `_` or `.` are passed over.
+
+**Snowflake's object tags** (#86) are read in the shape Snowflake returns them,
+from `INFORMATION_SCHEMA.TAG_REFERENCES` and `TAG_REFERENCES_ALL_COLUMNS` or from
+`SNOWFLAKE.ACCOUNT_USAGE.TAG_REFERENCES`: `OBJECT_DATABASE`, `OBJECT_SCHEMA`,
+`OBJECT_NAME`, `TAG_NAME`, `TAG_VALUE`, and `COLUMN_NAME` where `DOMAIN` is
+`COLUMN`, upper-case as Snowflake names a table and as qedro keys one (#85). A
+row is recognised by those columns, so the export is handed over as Snowflake
+returned it. Two kinds of row say nothing a reader needs and are counted and
+passed over: one `APPLY_METHOD` marks `INHERITED`, which repeats the table's own
+tag on each of its columns, and one whose `OBJECT_DELETED` is set, a table that no
+longer exists, which the account view keeps after dbt replaces a table on every
+run. The tag's name is `TAG_NAME` alone, as a vocabulary names it; where the tag
+is defined (`TAG_DATABASE`, `TAG_SCHEMA`) is not part of it. A tag's name is an
+identifier, which Snowflake returns upper-case unless it was quoted, so a name
+that comes back all upper-case is read lower-case, as a vocabulary's keys are
+written (`DATA_CATEGORY` is `data_category`); any other is kept as it is.
 
 **How a tag finds its dataset:** by the table's full name, `catalog.schema.table`,
 against the end of each dataset's key after its last `/`. That is where a
@@ -69,6 +85,10 @@ class TagExport:
     #: Rows with no value, as a catalog allows for a tag used as a label only.
     #: No vocabulary term can match them, so they are counted and left out.
     no_value: int = 0
+    #: Snowflake rows passed over (#86): a table's tag repeated on each column
+    #: (`INHERITED`), and tags on a table that no longer exists (`OBJECT_DELETED`).
+    repeated: int = 0
+    gone: int = 0
 
     @property
     def tables(self) -> tuple[str, ...]:
@@ -90,27 +110,47 @@ def load(paths: Sequence[str]) -> TagExport | None:
     if not paths:
         return None
     tags: list[ExportedTag] = []
-    no_value = 0
+    counts = {NO_VALUE: 0, REPEATED: 0, GONE: 0}
     for file in supplied.files(paths, SUFFIXES, what="tag export"):
-        for number, row in _rows(file):
-            tag = _tag(row, file, number)
-            if tag is None:
-                no_value += 1
+        for where, row in _rows(file):
+            tag = _tag(row, where)
+            if isinstance(tag, str):
+                counts[tag] += 1
             else:
                 tags.append(tag)
-    return TagExport(origin=supplied.origin(paths), tags=tuple(tags), no_value=no_value)
+    return TagExport(
+        origin=supplied.origin(paths),
+        tags=tuple(tags),
+        no_value=counts[NO_VALUE],
+        repeated=counts[REPEATED],
+        gone=counts[GONE],
+    )
 
 
-def _rows(file: Path) -> Iterable[tuple[int, Any]]:
+#: Why a row was passed over, as `_tag` says it.
+NO_VALUE, REPEATED, GONE = "no value", "repeated", "gone"
+
+
+def _rows(file: Path) -> Iterable[tuple[str, Any]]:
+    """Each row of *file* and where it is, for an error to name: a line of JSON lines,
+    or a row of a JSON array, as a Snowflake client writes a query's result."""
     try:
         text = file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{file}: cannot be read as a tag export: {exc}") from exc
+    if text.lstrip().startswith("["):
+        try:
+            rows = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"{file}: not a JSON array of rows ({exc.msg})") from exc
+        for number, row in enumerate(rows, start=1):
+            yield f"{file}, row {number}", row
+        return
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
         try:
-            yield number, json.loads(line)
+            yield f"{file}, line {number}", json.loads(line)
         except json.JSONDecodeError as exc:
             raise ConfigError(
                 f"{file}, line {number}: not a JSON object, which a tag export holds one of "
@@ -118,10 +158,12 @@ def _rows(file: Path) -> Iterable[tuple[int, Any]]:
             ) from exc
 
 
-def _tag(row: Any, file: Path, number: int) -> ExportedTag | None:
-    where = f"{file}, line {number}"
+def _tag(row: Any, where: str) -> ExportedTag | str:
+    """The tag a row holds, or why it holds none: `NO_VALUE`, `REPEATED` or `GONE`."""
     if not isinstance(row, Mapping):
         raise ConfigError(f"{where}: a row of a tag export is a JSON object")
+    if "OBJECT_NAME" in row or "TAG_NAME" in row:
+        return _snowflake_tag(row, where)
     missing = [name for name in ("table_name", "tag_name") if not _text(row.get(name))]
     if missing:
         raise ConfigError(f"{where}: a tag export row needs {' and '.join(missing)}")
@@ -129,7 +171,7 @@ def _tag(row: Any, file: Path, number: int) -> ExportedTag | None:
     if value is not None and not isinstance(value, str):
         raise ConfigError(f"{where}: tag_value is a string")
     if not value:
-        return None
+        return NO_VALUE
     parts = (row.get("catalog_name"), row.get("schema_name"), row["table_name"])
     column = row.get("column_name")
     return ExportedTag(
@@ -137,6 +179,32 @@ def _tag(row: Any, file: Path, number: int) -> ExportedTag | None:
         key=row["tag_name"],
         value=value,
         field=column if isinstance(column, str) else "",
+    )
+
+
+def _snowflake_tag(row: Mapping[str, Any], where: str) -> ExportedTag | str:
+    """A row of Snowflake's TAG_REFERENCES, in either of its views (#86)."""
+    missing = [n for n in ("OBJECT_NAME", "TAG_NAME") if not _text(row.get(n))]
+    if missing:
+        raise ConfigError(f"{where}: a Snowflake tag row needs {' and '.join(missing)}")
+    value = row.get("TAG_VALUE")
+    if value is not None and not isinstance(value, str):
+        raise ConfigError(f"{where}: TAG_VALUE is a string")
+    if str(row.get("APPLY_METHOD") or "").upper() == "INHERITED":
+        return REPEATED
+    if row.get("OBJECT_DELETED"):
+        return GONE
+    if not value:
+        return NO_VALUE
+    parts = (row.get("OBJECT_DATABASE"), row.get("OBJECT_SCHEMA"), row["OBJECT_NAME"])
+    column = row.get("COLUMN_NAME")
+    on_column = str(row.get("DOMAIN") or "").upper() == "COLUMN" and _text(column)
+    name = row["TAG_NAME"]
+    return ExportedTag(
+        table=".".join(part for part in parts if isinstance(part, str) and part),
+        key=name.lower() if name == name.upper() else name,
+        value=value,
+        field=column if on_column else "",
     )
 
 

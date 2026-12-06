@@ -277,6 +277,10 @@ class ExportScope:
     #: attached to nothing, and named so that a misspelt export is visible.
     unmatched: tuple[str, ...] = ()
     no_value: int = 0
+    #: Snowflake rows passed over (#86): a table's tag repeated on each column, and
+    #: tags on a table that no longer exists.
+    repeated: int = 0
+    gone: int = 0
 
     def line(self) -> str:
         out = (
@@ -295,6 +299,17 @@ class ExportScope:
             out += (
                 f"; {self.no_value} {words.plural(self.no_value, 'tag has', 'tags have')} "
                 "no value and cannot be matched to a term"
+            )
+        if self.repeated:
+            out += (
+                f"; {self.repeated} {words.plural(self.repeated, 'row repeats', 'rows repeat')} "
+                "a table's tag on one of its columns (`INHERITED`), so "
+                f"{words.plural(self.repeated, 'it is', 'they are')} not counted again"
+            )
+        if self.gone:
+            out += (
+                f"; {self.gone} {words.plural(self.gone, 'tag is', 'tags are')} on a table that "
+                "no longer exists (`OBJECT_DELETED`), so not used"
             )
         return out
 
@@ -722,6 +737,8 @@ def _export_scope(
         tables=len(tags.tables),
         unmatched=tags.unmatched(keys),
         no_value=tags.no_value,
+        repeated=tags.repeated,
+        gone=tags.gone,
     )
 
 

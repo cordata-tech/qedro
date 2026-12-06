@@ -174,7 +174,55 @@ class TestOneUnityCatalogTableWhicheverToolNamesIt:
     def test_another_platforms_three_part_name_keeps_its_namespace(self):
         other = {"namespace": "snowflake://acme-xy12345", "name": "DB.SCHEMA.T", "facets": {}}
         [written] = event("r1", "2026-12-01T10:00:00Z", writes=[other]).outputs
-        assert written.key == "snowflake://acme-xy12345/DB.SCHEMA.T"
+        # Not Unity Catalog: it keeps its namespace, in Snowflake's case (#85).
+        assert written.key == "snowflake://ACME-XY12345/DB.SCHEMA.T"
+
+
+def snow(name: str, account: str = "acme-xy12345", **facets) -> dict:
+    """A table as `dbt-ol` names it on Snowflake (`tests/fixtures/dbt-snowflake-1.12`)."""
+    return {"namespace": f"snowflake://{account}", "name": name, "facets": facets}
+
+
+class TestOneSnowflakeTableWhateverItsCase:
+    """Snowflake upper-cases an identifier that is not quoted, so `dbt-ol`'s
+    `ACME.crm.orders` and Snowflake's own `ACME.CRM.ORDERS` are one table (#85)."""
+
+    def key(self, dataset: dict) -> str:
+        [written] = event("r1", "2026-12-05T18:44:00Z", writes=[dataset]).outputs
+        return written.key
+
+    def test_three_spellings_of_one_table_are_one_dataset(self):
+        spellings = ("ACME.crm.orders", "acme.crm.orders", "ACME.CRM.ORDERS")
+        assert {self.key(snow(n)) for n in spellings} == {
+            "snowflake://ACME-XY12345/ACME.CRM.ORDERS"
+        }
+
+    def test_the_account_is_one_namespace_in_any_case(self):
+        assert self.key(snow("A.B.C", "Acme-XY12345")) == self.key(snow("A.B.C", "ACME-XY12345"))
+
+    def test_a_quoted_identifier_keeps_its_case_and_its_dot(self):
+        # Snowflake keeps "orders" and "my.table" as written; ORDERS is another table.
+        assert self.key(snow('acme.crm."orders"')) == 'snowflake://ACME-XY12345/ACME.CRM."orders"'
+        assert self.key(snow('acme."my.schema".t')) == 'snowflake://ACME-XY12345/ACME."my.schema".T'
+
+    def test_the_location_keeps_the_name_as_the_event_sent_it(self):
+        [written] = event("r1", "2026-12-05T18:44:00Z", writes=[snow("ACME.crm.orders")]).outputs
+        assert written.location == "snowflake://acme-xy12345/ACME.crm.orders"
+
+    def test_another_platform_keeps_its_case(self):
+        pg = {"namespace": "postgres://db:5432", "name": "Acme.Crm.Orders", "facets": {}}
+        assert self.key(pg) == "postgres://db:5432/Acme.Crm.Orders"
+
+    def test_a_name_typed_in_any_case_finds_the_table(self):
+        found = [event("r1", "2026-12-05T18:44:00Z", writes=[snow("ACME.crm.orders")])]
+        for typed in ("ACME.CRM.ORDERS", "acme.crm.orders", "crm.Orders", "orders",
+                      "snowflake://acme-xy12345/acme.crm.orders"):  # fmt: skip
+            assert provenance.resolve(found, typed) == ["snowflake://ACME-XY12345/ACME.CRM.ORDERS"]
+
+    def test_a_name_typed_in_another_case_does_not_find_another_platforms_table(self):
+        pg = {"namespace": "postgres://db:5432", "name": "acme.crm.orders", "facets": {}}
+        found = [event("r1", "2026-12-05T18:44:00Z", writes=[pg])]
+        assert provenance.resolve(found, "ACME.CRM.ORDERS") == []
 
 
 class TestTheDatabricksCapture:
