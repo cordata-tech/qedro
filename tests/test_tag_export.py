@@ -355,6 +355,7 @@ class TestASnowflakeExport:
             "job": {"namespace": "acme", "name": "customers"}, "inputs": [],
             "outputs": [{"namespace": "snowflake://acme-xy12345", "name": "ACME.crm.customers"}],
         })  # fmt: skip
+        assert event is not None
         record = build([event], config=CONFIG, vocabulary=WORDS, tags=found)
         [activity] = record.activities
         assert activity.unclassified == ()
@@ -385,5 +386,7 @@ class TestAnExportAsAJsonArray:
             {"catalog_name": "w", "schema_name": "s", "table_name": "t",
              "tag_name": "data_category", "tag_value": "contact"},
         ]), encoding="utf-8")  # fmt: skip
-        [tag] = tagexport.load([str(path)]).tags
+        found = tagexport.load([str(path)])
+        assert found is not None
+        [tag] = found.tags
         assert tag.table == "w.s.t"

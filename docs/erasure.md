@@ -75,6 +75,19 @@ facet saying `parquet`, or dbt says it is a `view`, which stores nothing of its 
 reason says the format was assumed, and the JSON marks each such table `"assumed":
 true`. The assumption only ever withholds the mark.
 
+**A Snowflake table is counted as keeping its earlier versions** (#87). Snowflake's
+Time Travel keeps a table's earlier data readable, with `AT` or `BEFORE`, for the
+table's retention period: up to a day on a transient table, which is what dbt builds
+unless a model says `transient: false`, and up to 90 days on a permanent one on
+Enterprise edition. A permanent table's data then stays seven days in Fail-safe, which
+Snowflake can recover and nobody can query. No event says a table's retention or
+whether it is transient, so qedro counts every table keyed `snowflake://…` as keeping
+earlier versions, as it counts a Unity Catalog table as Delta, unless an event names
+a format, such as a Snowflake-managed Iceberg table, or dbt says it is a `view`. The
+reason says so, and the JSON's `scope.history` names the format `snowflake`, marked
+`"assumed": true`. Nothing yet reads a table's retention to settle it, as
+`--table-metadata` and `--table-history` settle Iceberg and Delta.
+
 **An Iceberg table's own metadata settles it.** Its current `metadata.json`, which the
 catalog's own tools give, lists every snapshot the table still keeps and when each was
 committed. Handed to qedro with `--table-metadata` (a file, or a directory of them, and

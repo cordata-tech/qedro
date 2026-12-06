@@ -22,12 +22,19 @@ before `1.0`.
   tag that Snowflake repeats on each column, and a tag on a table that no longer exists,
   are counted on the scope's `tag export` line and not used; the JSON gains
   `scope.tag_export.repeated` and `scope.tag_export.gone`.
+- **An erasure counts Snowflake's Time Travel** (#87). Snowflake keeps a table's
+  earlier data readable for its retention period, up to a day on the transient tables
+  dbt builds and up to 90 days on a permanent one, then seven days of Fail-safe, and
+  no event says which. Every `snowflake://` table is now counted as keeping earlier
+  versions, as a Unity Catalog table is counted as Delta (#80): the record withholds
+  the mark with a reason saying so, and the JSON names the format `snowflake`,
+  `"assumed": true`. **An erasure record over Snowflake that earned the mark no longer
+  does.**
 - **dbt on Snowflake is tested against a real capture**: openlineage-dbt 1.55.0 with
   dbt-snowflake 1.12.5 on a trial account, read by every projection, with Snowflake's
   own tag views and `ACCESS_HISTORY` for the same run kept beside it (#78). The
-  capture showed three gaps, each with an issue: a table's name in Snowflake's case
-  (#85) and Snowflake's tag export (#86), both above, and Time Travel in an erasure
-  (#87).
+  capture showed three gaps, each closed above: a table's name in Snowflake's case
+  (#85), Snowflake's tag export (#86) and Time Travel in an erasure (#87).
 
 ## 0.38.0 — 2026-12-02
 

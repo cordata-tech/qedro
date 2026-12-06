@@ -37,5 +37,5 @@ has been closed.
   `crm_customers`, whose columns `sources.yml` declares.
 - **Every table is transient** (`create or replace transient table`, dbt-snowflake's
   default), which nothing in the events says: Snowflake keeps a transient table's
-  earlier versions for up to a day (#87).
+  earlier versions for up to a day, so an erasure counts it as keeping them (#87).
 - **The object tags are not in the events**; no `tags` facet is sent.

@@ -221,3 +221,84 @@ class TestWhatSnowflakeRecordedOfTheSameRun:
         assert {r["OBJECT_ID"] for r in gone}.isdisjoint(
             {r["OBJECT_ID"] for r in rows if not r["OBJECT_DELETED"]}
         )
+
+
+SINCE = datetime(2026, 12, 5, 18, 44, tzinfo=UTC)
+
+
+def erased(found=None, dataset="raw.customers"):
+    return erasure.build(
+        events() if found is None else found, dataset=table(dataset), config=CONFIG, since=SINCE
+    )
+
+
+def write(name: str, *, reads=(), facets=None, run="r1", when="2026-12-05T18:45:00Z"):
+    """A completed dbt-ol write on Snowflake, with *facets* on what it writes."""
+    from qedro.events import parse_event
+
+    def named(n, f=None):
+        return {"namespace": NAMESPACE, "name": f"ACME_PROBE.{n}", "facets": f or {}}
+
+    event = parse_event({
+        "eventType": "COMPLETE", "eventTime": when, "run": {"runId": run},
+        "job": {"namespace": "acme", "name": f"ACME_PROBE.{name}"},
+        "inputs": [named(r) for r in reads], "outputs": [named(name, facets)],
+    })  # fmt: skip
+    assert event is not None
+    return event
+
+
+class TestTheHistoryOfATableOnSnowflake:
+    """Snowflake keeps a table's earlier data readable through Time Travel, for the
+    table's retention period, and no event says how long that is (#87)."""
+
+    def test_every_table_in_the_erasure_is_counted_as_keeping_history(self):
+        record = erased()
+        assert dict(record.scope.history) == {
+            table("raw.customers"): "snowflake",
+            table("acme.crm_customers"): "snowflake",
+            table("acme.billing_invoices"): "snowflake",
+            table("acme.crm_customer_segments"): "snowflake",
+        }
+        assert set(record.scope.history_assumed) == set(dict(record.scope.history))
+        assert not record.complete
+
+    def test_the_reason_names_time_travel_and_fail_safe(self):
+        [reason] = [r for r in erased().completeness.reasons if "earlier versions" in r]
+        assert "No event says how long Snowflake keeps their earlier versions" in reason
+        assert "up to a day on a transient table and up to 90 days on a permanent one" in reason
+        assert "Fail-safe keeps a permanent table's for seven days" in reason
+        assert "Delta" not in reason
+
+    def test_the_json_marks_each_as_assumed(self):
+        document = json.loads(render.FORMATS["json"](erased()))
+        assert {(h["format"], h["assumed"]) for h in document["scope"]["history"]} == {
+            ("snowflake", True)
+        }
+
+    def test_a_dbt_view_stores_nothing_to_keep(self):
+        view = {"dbt_model": {"config": {"materialized": "view"}}}
+        found = [
+            write("raw.customers"),
+            write("acme.v", reads=["raw.customers"], facets=view, run="r2",
+                  when="2026-12-05T18:46:00Z"),
+        ]  # fmt: skip
+        assert table("acme.v") not in dict(erased(found).scope.history)
+
+    def test_a_format_an_event_names_is_stated_not_assumed(self):
+        # A Snowflake-managed Iceberg table says so; it keeps Iceberg's snapshots.
+        found = [
+            write("raw.customers", facets={"storage": {"storageLayer": "iceberg"}}),
+            write("acme.copy", reads=["raw.customers"], run="r2", when="2026-12-05T18:46:00Z"),
+        ]
+        record = erased(found)
+        assert dict(record.scope.history)[table("raw.customers")] == "iceberg"
+        assert record.scope.history_assumed == (table("acme.copy"),)
+
+    def test_a_reason_over_delta_and_snowflake_says_each_why(self):
+        from qedro.erasure import _assumed_text
+
+        kept = [("unity-catalog/w.s.t", "delta"), (table("acme.x"), "snowflake")]
+        text = _assumed_text(kept, [key for key, _ in kept])
+        assert "the format of `unity-catalog/w.s.t`, so it is counted as Delta" in text
+        assert f"Snowflake keeps the earlier versions of `{table('acme.x')}`" in text

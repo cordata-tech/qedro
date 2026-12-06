@@ -92,12 +92,32 @@ LIFECYCLE = "lifecycleStateChange"
 #: for a table no event gives a format for.
 HISTORY = frozenset({"iceberg", "delta", "hudi"})
 
-#: The format a catalog gives a table when no event names one (#80), keyed by the
-#: namespace `Dataset.key` gives that catalog's tables. Unity Catalog creates a table
-#: as Delta unless told otherwise, and `dbt-ol` 1.55.0 names no format, so a table
-#: dbt builds on Databricks would otherwise read as keeping no history. Assumed only
-#: to withhold the mark, never to earn it, and the record says it was assumed.
-DEFAULT_FORMAT = {"unity-catalog": "delta"}
+#: How a catalog keeps a table's earlier versions when no event names a format (#80),
+#: keyed by the start of the key `Dataset.key` gives that catalog's tables. Assumed
+#: only to withhold the mark, never to earn it, and the record says it was assumed.
+#:
+#: - Unity Catalog creates a table as Delta unless told otherwise, and `dbt-ol` 1.55.0
+#:   names no format, so a table dbt builds on Databricks would otherwise read as
+#:   keeping no history.
+#: - Snowflake keeps every table's earlier data readable through Time Travel for the
+#:   table's retention period, up to a day on a transient table and up to 90 days on a
+#:   permanent one, then seven days of Fail-safe for a permanent table, recoverable by
+#:   Snowflake (#87). No event says a table's retention or whether it is transient.
+DEFAULT_FORMAT = {"unity-catalog/": "delta", "snowflake://": "snowflake"}
+
+#: Why each `DEFAULT_FORMAT` is assumed, finishing "No event …, so …" in the reason.
+ASSUMED_BECAUSE = {
+    "delta": (
+        "named {which}, so {they} counted as Delta, the format Unity Catalog gives a table "
+        "unless it is created as another"
+    ),
+    "snowflake": (
+        "says how long Snowflake keeps {versions}, so {they} counted as "
+        "keeping them: Time Travel keeps a table's earlier data readable for its retention "
+        "period, up to a day on a transient table and up to 90 days on a permanent one, and "
+        "Fail-safe keeps a permanent table's for seven days after that"
+    ),
+}
 
 #: dbt materialisations that store no data of their own, so keep no versions of it.
 DBT_STORES_NOTHING = frozenset({"view", "ephemeral"})
@@ -688,7 +708,7 @@ def _format(events: Sequence[Event], key: str) -> tuple[str, bool]:
             config = model.get("config") if isinstance(model, dict) else None
             materialized = config.get("materialized") if isinstance(config, dict) else None
             stores_nothing = stores_nothing or materialized in DBT_STORES_NOTHING
-    default = DEFAULT_FORMAT.get(key.split("/", 1)[0], "")
+    default = next((f for prefix, f in DEFAULT_FORMAT.items() if key.startswith(prefix)), "")
     if stated or stores_nothing or not default:
         return "", False
     return default, True
@@ -823,19 +843,28 @@ def _history_text(kept: Sequence[tuple[str, str]]) -> str:
 
 
 def _assumed_text(kept: Sequence[tuple[str, str]], assumed: Sequence[str]) -> str:
-    """What was assumed of a format no event named (#80), or ""."""
-    if not assumed:
-        return ""
-    n = len(assumed)
-    which = (
-        plural(n, "its format", "their format")
-        if len(assumed) == len(kept)
-        else f"the format of {words.codes(assumed)}"
-    )
-    return (
-        f". No event named {which}, so {plural(n, 'it is', 'they are')} counted as Delta, "
-        "the format Unity Catalog gives a table unless it is created as another"
-    )
+    """What was assumed of a format no event named (#80, #87), or "", by catalog."""
+    formats = dict(kept)
+    out = ""
+    for fmt, because in ASSUMED_BECAUSE.items():
+        these = [key for key in assumed if formats.get(key) == fmt]
+        if not these:
+            continue
+        n = len(these)
+        every = len(these) == len(kept)
+        which = (
+            plural(n, "its format", "their format")
+            if every
+            else f"the format of {words.codes(these)}"
+        )
+        versions = (
+            f"{plural(n, 'its', 'their')} earlier versions"
+            if every
+            else f"the earlier versions of {words.codes(these)}"
+        )
+        they = plural(n, "it is", "they are")
+        out += ". No event " + because.format(which=which, versions=versions, they=they)
+    return out
 
 
 def _how_written(output: Any) -> str:
