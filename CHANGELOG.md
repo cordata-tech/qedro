@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.41.1 — 2026-12-06
+
 - **An erased table nothing reads still gets a reason for its own files** (#90). A record
   with no descendants stopped at "no descendants were found", so the erased table's
   history check, a Delta table still holding the rows or an Iceberg snapshot still
