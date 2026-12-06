@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+- **An erased table nothing reads still gets a reason for its own files** (#90). A record
+  with no descendants stopped at "no descendants were found", so the erased table's
+  history check, a Delta table still holding the rows or an Iceberg snapshot still
+  kept, appeared only on the scope's line and the reasons could not tell a table that
+  holds the rows from one that does not. Each now adds its reason as it does when there
+  are descendants. `reasons` is covered by a sign-off, so a signed record of that shape
+  whose history still holds the rows reopens.
+
 ## 0.41.0 — 2026-12-06
 
 - **A Delta table's history gives the erasure's instant** (#82). With `--since` and

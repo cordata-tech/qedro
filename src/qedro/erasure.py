@@ -1105,8 +1105,10 @@ def _completeness(
             "event, so every write below is measured against a date somebody typed"
         )
 
+    # Not a return: the erased table's own history is checked below whether or not
+    # anything read it, and a table that still holds the rows says so (#90).
     if not descendants:
-        return completeness.degraded(
+        completeness = completeness.degraded(
             f"nothing in the window read {words.code(dataset)} — no descendants were found, which is "
             "not the same as the erased data having none"
         )

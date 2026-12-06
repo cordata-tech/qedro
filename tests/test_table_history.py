@@ -559,3 +559,54 @@ class TestTheErasureInstantFromTheHistory:
             1,
             "2026-12-06T10:19:37.354000+00:00",
         )
+
+
+class TestAnErasedTableNothingReads:
+    """An erased table with no descendants still gets a reason for its own files (#90):
+    the record stopped at "no descendants were found", so a table whose files still
+    held the erased rows and one whose files were gone gave the same reasons, as
+    qedro-lab's Delta customers table did on days 8 and 9."""
+
+    def record(self, stage: str):
+        # The job that loads the table writes it; nothing reads it.
+        written_by = parse_event({
+            "eventType": "COMPLETE", "eventTime": "2026-12-02T07:00:00Z",
+            "run": {"runId": "11111111-1111-1111-1111-111111111111"},
+            "job": {"namespace": "acme", "name": "load_customers"},
+            "inputs": [],
+            "outputs": [{"namespace": HOST, "name": "workspace.delta_probe.customers_dv"}],
+        })  # fmt: skip
+        return erasure.build(
+            [written_by],
+            dataset="unity-catalog/workspace.delta_probe.customers_dv",
+            config=CONTROLLER,
+            since=ASKED["customers_dv"],
+            histories=tablehistory.load([str(FIXTURE / stage)]),
+        )
+
+    def test_files_that_still_hold_the_rows_are_a_reason_beside_the_missing_descendants(self):
+        reasons = self.record("after-delete").completeness.reasons
+        assert any("no descendants were found" in r for r in reasons)
+        assert any("marked rows deleted with deletion vectors" in r for r in reasons)
+
+    def test_once_the_files_are_gone_only_the_missing_descendants_remain(self):
+        [reason] = self.record("after-second-vacuum").completeness.reasons
+        assert "no descendants were found" in reason
+
+    def test_a_table_nothing_checked_is_a_reason_too(self):
+        written_by = parse_event({
+            "eventType": "COMPLETE", "eventTime": "2026-12-02T07:00:00Z",
+            "run": {"runId": "11111111-1111-1111-1111-111111111111"},
+            "job": {"namespace": "acme", "name": "load_customers"},
+            "inputs": [],
+            "outputs": [{"namespace": HOST, "name": "workspace.delta_probe.customers_dv"}],
+        })  # fmt: skip
+        record = erasure.build(
+            [written_by],
+            dataset="unity-catalog/workspace.delta_probe.customers_dv",
+            config=CONTROLLER,
+            since=ASKED["customers_dv"],
+        )
+        reasons = record.completeness.reasons
+        assert any("no descendants were found" in r for r in reasons)
+        assert any("keeps earlier versions readable" in r for r in reasons)
