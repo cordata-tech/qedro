@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.41.0 — 2026-12-06
+
 - **A Delta table's history gives the erasure's instant** (#82). With `--since` and
   `--table-history`, the first `DELETE` in the erased table's history at or after
   `--since` that removed rows becomes the tombstone, counted as evidence: the record
