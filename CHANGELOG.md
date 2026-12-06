@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.40.0 — 2026-12-06
+
 - **`--table-history` reads a Delta table outside Unity Catalog** (#89). An export is
   matched to the dataset whose key ends in its name, so open-source Spark's own catalog
   (`file:/<warehouse>` + `acme.customers` in `symlinks`) is matched as Unity Catalog
