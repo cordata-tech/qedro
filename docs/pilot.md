@@ -282,6 +282,9 @@ and each output names them rather than filling them in:
   drop or truncate. Versions before 0.7.0 took the latest in the window instead, which
   on a table Spark overwrites every night is last night's run rather than the erasure
   (#29); with one of those, check the tombstone line against the date you expect.
+  On a Delta table, pass its history export with `--table-history` as well: since
+  0.41.0 the first `DELETE` in it at or after `--since` that removed rows is the
+  moment of erasure, and the record counts it as evidence rather than as typed (#82).
 - **An erasure on an Iceberg, Delta or Hudi table is withheld** unless the table's
   history is checked. These formats keep earlier versions readable until they are
   expired, and no event shows an expiry, so a deleted row can still be read from a
