@@ -1,0 +1,465 @@
+{
+  "current-schema-id": 0,
+  "current-snapshot-id": 6410353303889805936,
+  "default-sort-order-id": 0,
+  "default-spec-id": 0,
+  "format-version": 2,
+  "last-column-id": 4,
+  "last-partition-id": 999,
+  "last-sequence-number": 9,
+  "last-updated-ms": 1796727023148,
+  "location": "s3://warehouse/acme/orders_mor",
+  "metadata-log": [
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00000-46e6722b-1e3f-407c-94f3-746e4d89702c.metadata.json",
+      "timestamp-ms": 1796727018686
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00001-68ec5fc8-1693-4e66-9ff8-1efffc7d70ad.metadata.json",
+      "timestamp-ms": 1796727018787
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00002-64f1c330-ad9b-41b5-a6df-ba86bc98da23.metadata.json",
+      "timestamp-ms": 1796727019016
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00003-74f2d3f7-0236-44dd-8d5d-885a3492c63f.metadata.json",
+      "timestamp-ms": 1796727019497
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00004-92f07b6a-fc47-4bfc-b9e6-b5efb1c7dad9.metadata.json",
+      "timestamp-ms": 1796727020131
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00005-6656f1cb-e240-4159-b97b-eead7e581726.metadata.json",
+      "timestamp-ms": 1796727020783
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00006-b22955dc-395f-45a8-ad43-72dac3d253f3.metadata.json",
+      "timestamp-ms": 1796727021867
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00007-e68b5293-2940-45a6-b91e-dccdef9deff0.metadata.json",
+      "timestamp-ms": 1796727022488
+    },
+    {
+      "metadata-file": "s3://warehouse/acme/orders_mor/metadata/00008-981eedc9-3e79-4130-89bf-300ad939ffe3.metadata.json",
+      "timestamp-ms": 1796727022848
+    }
+  ],
+  "partition-specs": [
+    {
+      "fields": [],
+      "spec-id": 0
+    }
+  ],
+  "partition-statistics": [],
+  "properties": {
+    "owner": "root",
+    "write.delete.mode": "merge-on-read",
+    "write.merge.mode": "merge-on-read",
+    "write.parquet.compression-codec": "zstd",
+    "write.update.mode": "merge-on-read"
+  },
+  "refs": {
+    "main": {
+      "snapshot-id": 6410353303889805936,
+      "type": "branch"
+    }
+  },
+  "schemas": [
+    {
+      "fields": [
+        {
+          "id": 1,
+          "name": "order_id",
+          "required": false,
+          "type": "int"
+        },
+        {
+          "id": 2,
+          "name": "customer_id",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "id": 3,
+          "name": "day",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "id": 4,
+          "name": "amount",
+          "required": false,
+          "type": "double"
+        }
+      ],
+      "schema-id": 0,
+      "type": "struct"
+    }
+  ],
+  "snapshot-log": [
+    {
+      "snapshot-id": 5764518076400193133,
+      "timestamp-ms": 1796727018787
+    },
+    {
+      "snapshot-id": 8863633048548663208,
+      "timestamp-ms": 1796727019016
+    },
+    {
+      "snapshot-id": 7756217052423433289,
+      "timestamp-ms": 1796727019497
+    },
+    {
+      "snapshot-id": 5893703147257729109,
+      "timestamp-ms": 1796727020131
+    },
+    {
+      "snapshot-id": 547164102598715818,
+      "timestamp-ms": 1796727020783
+    },
+    {
+      "snapshot-id": 1237673567178614151,
+      "timestamp-ms": 1796727021867
+    },
+    {
+      "snapshot-id": 1039186605521017219,
+      "timestamp-ms": 1796727022488
+    },
+    {
+      "snapshot-id": 4788188971644959974,
+      "timestamp-ms": 1796727022848
+    },
+    {
+      "snapshot-id": 6410353303889805936,
+      "timestamp-ms": 1796727023148
+    }
+  ],
+  "snapshots": [
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-5764518076400193133-1-edbe9f32-a0fe-47d9-8bbe-ba7ccc36f238.avro",
+      "schema-id": 0,
+      "sequence-number": 1,
+      "snapshot-id": 5764518076400193133,
+      "summary": {
+        "added-data-files": "2",
+        "added-files-size": "2561",
+        "added-records": "6",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "1",
+        "manifests-kept": "0",
+        "manifests-replaced": "0",
+        "operation": "append",
+        "spark.app.id": "local-1796727006210",
+        "total-data-files": "2",
+        "total-delete-files": "0",
+        "total-equality-deletes": "0",
+        "total-files-size": "2561",
+        "total-position-deletes": "0",
+        "total-records": "6"
+      },
+      "timestamp-ms": 1796727018787
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-8863633048548663208-1-9cf2e412-bdd8-4491-81f7-e7e51d740a75.avro",
+      "parent-snapshot-id": 5764518076400193133,
+      "schema-id": 0,
+      "sequence-number": 2,
+      "snapshot-id": 8863633048548663208,
+      "summary": {
+        "added-data-files": "2",
+        "added-files-size": "2410",
+        "added-records": "2",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "1",
+        "manifests-kept": "1",
+        "manifests-replaced": "0",
+        "operation": "append",
+        "spark.app.id": "local-1796727006210",
+        "total-data-files": "4",
+        "total-delete-files": "0",
+        "total-equality-deletes": "0",
+        "total-files-size": "4971",
+        "total-position-deletes": "0",
+        "total-records": "8"
+      },
+      "timestamp-ms": 1796727019016
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-7756217052423433289-1-72cd7065-a91a-4675-9bd9-8fe8fb50c307.avro",
+      "parent-snapshot-id": 8863633048548663208,
+      "schema-id": 0,
+      "sequence-number": 3,
+      "snapshot-id": 7756217052423433289,
+      "summary": {
+        "added-delete-files": "1",
+        "added-files-size": "1431",
+        "added-position-delete-files": "1",
+        "added-position-deletes": "1",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "1",
+        "manifests-kept": "2",
+        "manifests-replaced": "0",
+        "operation": "delete",
+        "spark.app.id": "local-1796727006210",
+        "total-data-files": "4",
+        "total-delete-files": "1",
+        "total-equality-deletes": "0",
+        "total-files-size": "6402",
+        "total-position-deletes": "1",
+        "total-records": "8"
+      },
+      "timestamp-ms": 1796727019497
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-5893703147257729109-1-7a1f6026-28d1-497e-84fc-30cf74a84d14.avro",
+      "parent-snapshot-id": 7756217052423433289,
+      "schema-id": 0,
+      "sequence-number": 4,
+      "snapshot-id": 5893703147257729109,
+      "summary": {
+        "added-data-files": "1",
+        "added-delete-files": "1",
+        "added-files-size": "2719",
+        "added-position-delete-files": "1",
+        "added-position-deletes": "2",
+        "added-records": "1",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "3",
+        "manifests-kept": "2",
+        "manifests-replaced": "1",
+        "operation": "overwrite",
+        "removed-delete-files": "1",
+        "removed-files-size": "1431",
+        "removed-position-delete-files": "1",
+        "removed-position-deletes": "1",
+        "spark.app.id": "local-1796727006210",
+        "total-data-files": "5",
+        "total-delete-files": "1",
+        "total-equality-deletes": "0",
+        "total-files-size": "7690",
+        "total-position-deletes": "2",
+        "total-records": "9"
+      },
+      "timestamp-ms": 1796727020131
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-547164102598715818-1-2d15aed2-7663-4443-86ab-bd8f8b53a88f.avro",
+      "parent-snapshot-id": 5893703147257729109,
+      "schema-id": 0,
+      "sequence-number": 5,
+      "snapshot-id": 547164102598715818,
+      "summary": {
+        "added-delete-files": "1",
+        "added-files-size": "1431",
+        "added-position-delete-files": "1",
+        "added-position-deletes": "1",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "1",
+        "manifests-kept": "4",
+        "manifests-replaced": "0",
+        "operation": "delete",
+        "spark.app.id": "local-1796727006210",
+        "spark.merge-into.num-target-rows-copied": "0",
+        "spark.merge-into.num-target-rows-deleted": "1",
+        "spark.merge-into.num-target-rows-inserted": "0",
+        "spark.merge-into.num-target-rows-matched-deleted": "1",
+        "spark.merge-into.num-target-rows-matched-updated": "0",
+        "spark.merge-into.num-target-rows-not-matched-by-source-deleted": "0",
+        "spark.merge-into.num-target-rows-not-matched-by-source-updated": "0",
+        "spark.merge-into.num-target-rows-updated": "0",
+        "total-data-files": "5",
+        "total-delete-files": "2",
+        "total-equality-deletes": "0",
+        "total-files-size": "9121",
+        "total-position-deletes": "3",
+        "total-records": "9"
+      },
+      "timestamp-ms": 1796727020783
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-1237673567178614151-1-16dfffc1-2699-417f-9f9b-2a08e34e291c.avro",
+      "parent-snapshot-id": 547164102598715818,
+      "schema-id": 0,
+      "sequence-number": 6,
+      "snapshot-id": 1237673567178614151,
+      "summary": {
+        "added-data-files": "1",
+        "added-delete-files": "1",
+        "added-files-size": "2706",
+        "added-position-delete-files": "1",
+        "added-position-deletes": "3",
+        "added-records": "2",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "3",
+        "manifests-kept": "4",
+        "manifests-replaced": "1",
+        "operation": "overwrite",
+        "removed-delete-files": "1",
+        "removed-files-size": "1482",
+        "removed-position-delete-files": "1",
+        "removed-position-deletes": "2",
+        "spark.app.id": "local-1796727006210",
+        "spark.merge-into.num-target-rows-copied": "0",
+        "spark.merge-into.num-target-rows-deleted": "0",
+        "spark.merge-into.num-target-rows-inserted": "1",
+        "spark.merge-into.num-target-rows-matched-deleted": "0",
+        "spark.merge-into.num-target-rows-matched-updated": "1",
+        "spark.merge-into.num-target-rows-not-matched-by-source-deleted": "0",
+        "spark.merge-into.num-target-rows-not-matched-by-source-updated": "0",
+        "spark.merge-into.num-target-rows-updated": "1",
+        "total-data-files": "6",
+        "total-delete-files": "2",
+        "total-equality-deletes": "0",
+        "total-files-size": "10345",
+        "total-position-deletes": "4",
+        "total-records": "11"
+      },
+      "timestamp-ms": 1796727021867
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-1039186605521017219-1-4a273e05-9648-4ea3-a853-3bc58d0b0735.avro",
+      "parent-snapshot-id": 1237673567178614151,
+      "schema-id": 0,
+      "sequence-number": 7,
+      "snapshot-id": 1039186605521017219,
+      "summary": {
+        "added-data-files": "1",
+        "added-files-size": "1373",
+        "added-records": "7",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "deleted-data-files": "6",
+        "deleted-records": "11",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "6",
+        "manifests-kept": "1",
+        "manifests-replaced": "5",
+        "operation": "replace",
+        "removed-delete-files": "1",
+        "removed-files-size": "8859",
+        "removed-position-delete-files": "1",
+        "removed-position-deletes": "1",
+        "total-data-files": "1",
+        "total-delete-files": "1",
+        "total-equality-deletes": "0",
+        "total-files-size": "2859",
+        "total-position-deletes": "3",
+        "total-records": "7"
+      },
+      "timestamp-ms": 1796727022488
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-4788188971644959974-1-e0d044da-bf9a-40d4-9577-ba0bd6a76508.avro",
+      "parent-snapshot-id": 1039186605521017219,
+      "schema-id": 0,
+      "sequence-number": 8,
+      "snapshot-id": 4788188971644959974,
+      "summary": {
+        "added-data-files": "1",
+        "added-files-size": "1363",
+        "added-records": "6",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "deleted-data-files": "1",
+        "deleted-records": "7",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "3",
+        "manifests-kept": "0",
+        "manifests-replaced": "2",
+        "operation": "overwrite",
+        "removed-delete-files": "1",
+        "removed-files-size": "2859",
+        "removed-position-delete-files": "1",
+        "removed-position-deletes": "3",
+        "spark.app.id": "local-1796727006210",
+        "total-data-files": "1",
+        "total-delete-files": "0",
+        "total-equality-deletes": "0",
+        "total-files-size": "1363",
+        "total-position-deletes": "0",
+        "total-records": "6"
+      },
+      "timestamp-ms": 1796727022848
+    },
+    {
+      "manifest-list": "s3://warehouse/acme/orders_mor/metadata/snap-6410353303889805936-1-b3d8570a-351d-4cfa-a4d4-ede6abba7044.avro",
+      "parent-snapshot-id": 4788188971644959974,
+      "schema-id": 0,
+      "sequence-number": 9,
+      "snapshot-id": 6410353303889805936,
+      "summary": {
+        "added-data-files": "1",
+        "added-files-size": "1363",
+        "added-records": "6",
+        "app-id": "local-1796727006210",
+        "app-name": "acme-instant",
+        "changed-partition-count": "1",
+        "deleted-data-files": "1",
+        "deleted-records": "6",
+        "engine-name": "spark",
+        "engine-version": "4.1.4",
+        "iceberg-version": "Apache Iceberg 1.12.0 (commit 212aa894e919ff9fdf89160da4aadcbe6858ac01)",
+        "manifests-created": "2",
+        "manifests-kept": "0",
+        "manifests-replaced": "1",
+        "operation": "overwrite",
+        "removed-files-size": "1363",
+        "spark.app.id": "local-1796727006210",
+        "total-data-files": "1",
+        "total-delete-files": "0",
+        "total-equality-deletes": "0",
+        "total-files-size": "1363",
+        "total-position-deletes": "0",
+        "total-records": "6"
+      },
+      "timestamp-ms": 1796727023148
+    }
+  ],
+  "sort-orders": [
+    {
+      "fields": [],
+      "order-id": 0
+    }
+  ],
+  "statistics": [],
+  "table-uuid": "416286db-2784-4537-8376-faa75e187fab"
+}

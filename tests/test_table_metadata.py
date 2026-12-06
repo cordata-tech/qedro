@@ -194,6 +194,239 @@ class TestEarningTheMarkBack:
         assert "keeps no snapshot from before" in out
 
 
+def summarised(tmp_path, *snapshots, name="t.metadata.json"):
+    """Metadata at s3://w/t keeping *snapshots* as (id, when, summary)."""
+    path = tmp_path / name
+    path.write_text(
+        json.dumps({
+            "format-version": 2,
+            "location": "s3://w/t",
+            "last-updated-ms": int(max(w for _, w, _ in snapshots).timestamp() * 1000),
+            "current-snapshot-id": snapshots[-1][0],
+            "snapshots": [
+                {"snapshot-id": i, "timestamp-ms": int(w.timestamp() * 1000), "summary": s}
+                for i, w, s in snapshots
+            ],
+        })
+    )  # fmt: skip
+    [table] = tablemetadata.load([str(path)])
+    return table
+
+
+class TestTheErasureInstantFromTheMetadata:
+    """A snapshot in the erased Iceberg table's metadata that removed rows, at or after
+    `--since`, is the erasure's instant and counts as evidence (#91), as a Delta
+    `DELETE` in the table's history is (#82). Spark's copy-on-write `DELETE` commits an
+    `overwrite`, so the summary's counts decide, not the operation's name."""
+
+    #: The `DELETE` of `C002`'s order in the real capture: an `overwrite` that rewrote
+    #: the file holding it, 2 records out and the other 1 back in.
+    DELETE = "5501709749978610945"
+    BOUNDARY = datetime(2026, 11, 29, 20, 0, tzinfo=UTC)
+
+    def test_the_instant_is_the_delete_snapshot_and_it_is_evidence(self):
+        out = capture("orders.before-expiry.metadata.json")
+        tombstone = out.tombstone
+        assert tombstone.provenance is erasure.Provenance.HISTORY and tombstone.evidenced
+        assert tombstone.at == datetime(2026, 11, 29, 20, 11, 12, 655000, tzinfo=UTC)
+        assert (tombstone.snapshot, tombstone.operation, tombstone.deleted_rows) == (
+            self.DELETE, "overwrite", 1,
+        )  # fmt: skip
+        assert tombstone.history_file.endswith("orders.before-expiry.metadata.json")
+        assert tombstone.asserted_at is not None
+
+    def test_the_record_no_longer_says_it_was_measured_against_a_typed_date(self):
+        def typed(record):
+            return any("came from `--since`" in r for r in record.completeness.reasons)
+
+        # Without the instant from the metadata, the same run says it; with it, not.
+        events, report = read_dir(Path("tests/fixtures/spark-iceberg-erasure"))
+        assert typed(
+            erasure.build(
+                events,
+                dataset=ORDERS,
+                config=CONTROLLER,
+                report=report,
+                since=datetime(2026, 11, 29, 20, 11, 12, 257000, tzinfo=UTC),
+            )
+        )
+        assert not typed(capture("orders.after-expiry.metadata.json"))
+
+    def test_the_tombstone_line_names_the_snapshot_and_the_rows(self):
+        line = capture("orders.before-expiry.metadata.json").tombstone.describe()
+        assert f"the `overwrite` snapshot {self.DELETE} in" in line
+        assert line.endswith("which removed 1 row")
+
+    def test_the_kept_snapshots_are_measured_against_the_delete(self):
+        out = capture("orders.before-expiry.metadata.json")
+        check = checks(out)[ORDERS]
+        assert check.boundary == out.tombstone.at
+        assert check.boundary_from == f"the snapshot {self.DELETE}"
+
+    def test_without_since_the_metadata_is_not_asked(self):
+        events, report = read_dir(Path("tests/fixtures/spark-iceberg-erasure"))
+        out = erasure.build(
+            events, dataset=ORDERS, config=CONTROLLER, report=report,
+            tables=tablemetadata.load([str(METADATA / "orders.before-expiry.metadata.json")]),
+        )  # fmt: skip
+        assert out.tombstone.provenance is not erasure.Provenance.HISTORY
+
+    def test_with_both_tables_expired_the_real_erasure_earns_the_mark(self, tmp_path):
+        # The capture never expired orders_daily; drop its snapshot from before the
+        # rebuild, as expire_snapshots would have, and nothing is left to withhold for.
+        daily = json.loads((METADATA / "orders_daily.after-rebuild.metadata.json").read_text())
+        daily["snapshots"] = [
+            s for s in daily["snapshots"] if s["snapshot-id"] == daily["current-snapshot-id"]
+        ]
+        expired = tmp_path / "orders_daily.after-expiry.metadata.json"
+        expired.write_text(json.dumps(daily))
+        events, report = read_dir(Path("tests/fixtures/spark-iceberg-erasure"))
+        out = erasure.build(
+            events, dataset=ORDERS, config=CONTROLLER, report=report,
+            since=datetime(2026, 11, 29, 20, 11, 12, 257000, tzinfo=UTC),
+            tables=tablemetadata.load(
+                [str(METADATA / "orders.after-expiry.metadata.json"), str(expired)]
+            ),
+        )  # fmt: skip
+        assert out.complete, out.completeness.reasons
+        assert out.tombstone.earned().startswith(
+            f"every descendant was written after the `overwrite` snapshot {self.DELETE}"
+        )
+
+    @pytest.mark.parametrize(
+        ("operation", "summary", "removed"),
+        [
+            # copy-on-write DELETE: the file out, the rows it kept back in
+            ("overwrite", {"deleted-records": "6", "added-records": "5"}, 1),
+            # merge-on-read DELETE: a position delete, no data file touched
+            ("delete", {"added-position-deletes": "1"}, 1),
+            # a metadata-only DELETE of a whole file
+            ("delete", {"deleted-records": "3"}, 3),
+            # UPDATE, either mode: as many rows back as went out
+            ("overwrite", {"deleted-records": "6", "added-records": "6"}, 0),
+            ("overwrite", {"added-position-deletes": "1", "added-records": "1"}, 0),
+            # merge-on-read UPDATE as Spark commits it: the table's delete file replaced
+            # by one holding the old position delete and the new one
+            (
+                "overwrite",
+                {
+                    "added-records": "1",
+                    "added-position-deletes": "2",
+                    "removed-position-deletes": "1",
+                },
+                0,
+            ),
+            # merge-on-read INSERT OVERWRITE: 11 records out with their 4 position
+            # deletes, 7 live rows, and 6 back
+            (
+                "overwrite",
+                {"deleted-records": "11", "removed-position-deletes": "4", "added-records": "6"},
+                1,
+            ),
+            # an append, and a compaction
+            ("append", {"added-records": "2"}, 0),
+            ("replace", {"deleted-records": "6", "added-records": "5"}, 0),
+            # equality deletes are what an upserting writer sends on every write
+            ("delete", {"added-equality-deletes": "1"}, 0),
+        ],
+    )
+    def test_a_snapshot_counts_only_when_it_removed_rows_on_balance(
+        self, tmp_path, operation, summary, removed
+    ):
+        table = summarised(
+            tmp_path,
+            (1, datetime(2026, 11, 29, 19, tzinfo=UTC), {"operation": "append"}),
+            (2, datetime(2026, 11, 29, 21, tzinfo=UTC), {"operation": operation, **summary}),
+        )
+        found = tablemetadata.deletions(table, self.BOUNDARY)
+        assert [(s.id, s.removed) for s in found] == ([("2", removed)] if removed else [])
+
+    def test_a_snapshot_before_since_does_not_count(self, tmp_path):
+        table = summarised(
+            tmp_path,
+            (1, datetime(2026, 11, 29, 19, tzinfo=UTC), {"operation": "delete", "deleted-records": "3"}),
+        )  # fmt: skip
+        assert tablemetadata.deletions(table, self.BOUNDARY) == []
+
+    def test_several_take_the_first_and_say_so(self, tmp_path):
+        rows = {"operation": "delete", "added-position-deletes": "1"}
+        table = summarised(
+            tmp_path,
+            (7, datetime(2026, 11, 29, 22, tzinfo=UTC), rows),
+            (5, datetime(2026, 11, 29, 21, tzinfo=UTC), rows),
+        )
+        assert [s.id for s in tablemetadata.deletions(table, self.BOUNDARY)] == ["5", "7"]
+
+    @pytest.mark.parametrize("fmt", ["text", "markdown", "json", "pdf", "xlsx"])
+    def test_every_format_names_the_snapshot(self, fmt):
+        from qedro import render
+
+        from .as_text import as_text
+
+        out = as_text(render.FORMATS[fmt](capture("orders.before-expiry.metadata.json")))
+        assert f"overwrite snapshot {self.DELETE}" in out.replace("`", "")
+
+
+SUMMARIES = Path("tests/fixtures/spark-iceberg-snapshot-summaries")
+
+
+def written():
+    """Each statement in the capture, with the snapshot it made and qedro's count of
+    the rows it removed, beside how far the table's rows actually fell."""
+    tables = {
+        t.file.rsplit("/", 1)[-1].removesuffix(".metadata.json"): t
+        for t in tablemetadata.load([str(f) for f in SUMMARIES.glob("*.metadata.json")])
+    }
+    rows = [json.loads(line) for line in (SUMMARIES / "statements.jsonl").read_text().splitlines()]
+    out = []
+    for row in rows:
+        snapshot = tables[row["table"]].snapshot(row["snapshot"])
+        assert snapshot is not None, row
+        counted = snapshot.removed if snapshot.operation in tablemetadata.REMOVES else 0
+        fell = max(row.get("rows_before", 0) - row.get("rows_after", 0), 0)
+        out.append((row["table"], row["statement"], snapshot.operation, counted, fell))
+    return out
+
+
+class TestTheRuleOnEveryKindOfWrite:
+    """The count checked against a real capture of every kind of write, in each delete
+    mode (#91): `tests/fixtures/spark-iceberg-snapshot-summaries`."""
+
+    def test_the_capture_has_every_statement_in_every_table(self):
+        assert len(written()) == 36
+
+    def test_no_snapshot_counts_more_rows_than_the_table_lost(self):
+        assert [w for w in written() if w[3] > w[4]] == []
+
+    def test_every_delete_counts_the_row_it_removed(self):
+        deletes = [w for w in written() if w[1].startswith("DELETE")]
+        assert [(t, counted) for t, _, _, counted, _ in deletes] == [
+            ("orders_cow", 1), ("orders_mor", 1), ("orders_dv", 1), ("orders_mixed", 1),
+        ]  # fmt: skip
+
+    def test_no_update_and_no_compaction_counts(self):
+        kept = [
+            w for w in written() if w[1].startswith(("UPDATE", "rewrite", "MERGE that updates"))
+        ]
+        assert len(kept) == 12 and {w[3] for w in kept} == {0}
+
+    def test_the_two_writes_it_counts_low_are_the_known_ones(self):
+        # Position deletes a compaction left behind on format 2, and a copy-on-write
+        # rewrite of a file a merge-on-read delete had marked: see the fixture's README.
+        low = [(t, s) for t, s, _, counted, fell in written() if counted < fell]
+        assert low == [
+            ("orders_mor", "INSERT OVERWRITE that drops 1 order"),
+            ("orders_mixed", "MERGE that deletes 1 order"),
+        ]
+
+    def test_the_merge_on_read_delete_commits_a_delete_and_copy_on_write_an_overwrite(self):
+        ops = {t: op for t, s, op, _, _ in written() if s.startswith("DELETE")}
+        assert ops == {
+            "orders_cow": "overwrite", "orders_mor": "delete",
+            "orders_dv": "delete", "orders_mixed": "delete",
+        }  # fmt: skip
+
+
 def test_the_cli_reads_table_metadata(tmp_path, capsys):
     from qedro.__main__ import main
 

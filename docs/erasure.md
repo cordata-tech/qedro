@@ -110,6 +110,32 @@ $ qedro erasure lineage/ --dataset acme.orders --since 2026-11-29T20:11:12Z \
                   --since, 2026-11-29T20:11:12+00:00
 ```
 
+**The same metadata gives the erasure's instant** (#91), as a Delta history does
+(below). With `--since`, the first snapshot of the erased table at or after it that
+removed rows is the erasure, and its commit time is what every descendant is measured
+against. The snapshot's operation cannot decide that alone: Spark's copy-on-write
+`DELETE` commits an `overwrite`, as `INSERT OVERWRITE`, `UPDATE` and `MERGE` do. Its
+summary's counts can, so a `delete` or `overwrite` snapshot counts when the table's
+live rows fell: the records in the files it removed less those it wrote back, plus the
+position deletes it added less those it removed. A copy-on-write `DELETE` of one row
+rewrites the file without it (2 records out, 1 back in the capture), a merge-on-read one
+adds a position delete or a deletion vector, and an `UPDATE` in either mode comes to 0,
+so it does not count. The count is a lower bound: a commit that removes data files while
+other deletes are outstanding may take out rows those deletes had already removed (a
+copy-on-write `UPDATE` of a file a merge-on-read `DELETE` had marked removes 3 records
+and writes 2 back), so up to that many are not counted. Such a commit can count low,
+and then the erasure stays on `--since`, but never high. Checked against every kind of
+write in each delete mode, from a real capture in
+`tests/fixtures/spark-iceberg-snapshot-summaries`, whose README names the two writes
+it counts low.
+A compaction (`replace`) and an append never count, and equality deletes are left out,
+since an upserting writer sends them on every write. What the counts cannot tell apart
+is an `INSERT OVERWRITE` or `MERGE` that leaves fewer rows; `--since` narrows that to the
+first such commit after the request, and the tombstone line names the snapshot, its
+operation and the rows it removed, so a reader can check it. Without `--since` the
+metadata is not asked. In the JSON, `tombstone.provenance` is `history`, and
+`tombstone.history` names the file, the snapshot, its operation and the rows removed.
+
 **A Delta table's history settles it too** (#81). No single Delta file lists what the
 table still keeps: a version's files stay in storage until `VACUUM` removes them, and
 `VACUUM` keeps every file removed more recently than its retention window, seven days

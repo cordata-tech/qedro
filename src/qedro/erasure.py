@@ -128,8 +128,10 @@ class Tombstone:
     """When the erasure happened, and whether anybody proved it.
 
     `FACET` is an emitted `lifecycleStateChange` naming the dataset as dropped,
-    truncated or overwritten. `HISTORY` is a `DELETE` that removed rows, in the
-    erased Delta table's own history export, at or after `--since` (#82). `DECLARED` is a date typed on the command line —
+    truncated or overwritten. `HISTORY` is a commit that removed rows, at or after
+    `--since`, in the erased table's own record: a `DELETE` in a Delta table's history
+    export (#82), or a snapshot in an Iceberg table's metadata (#91). `DECLARED` is a
+    date typed on the command line —
     usable everywhere, which is the point, and an assertion, which the record has
     to say.
     """
@@ -153,11 +155,14 @@ class Tombstone:
     #: Otherwise the latest was taken, which on a table overwritten nightly is
     #: last night's run rather than the erasure.
     chosen_by_since: bool = False
-    #: Where a `HISTORY` instant came from: the export, the version and what it
-    #: removed, so the record can point at the row (#82).
+    #: Where a `HISTORY` instant came from: the file, the Delta version or the Iceberg
+    #: snapshot and its operation, and what it removed, so the record can point at
+    #: the commit (#82, #91).
     history_file: str = ""
     version: int | None = None
     deleted_rows: int = 0
+    snapshot: str = ""
+    operation: str = ""
 
     @property
     def evidenced(self) -> bool:
@@ -167,8 +172,19 @@ class Tombstone:
     def from_history(self) -> bool:
         return self.provenance is Provenance.HISTORY
 
+    def _commit(self) -> str:
+        """The commit the instant came from, without its file."""
+        if self.snapshot:
+            return f"the snapshot {self.snapshot}"
+        return f"the `DELETE` at version {self.version}"
+
     def _row(self) -> str:
-        return f"the `DELETE` at version {self.version} in {words.code(self.history_file)}"
+        if self.snapshot:
+            return (
+                f"the `{self.operation}` snapshot {self.snapshot} in "
+                f"{words.code(self.history_file)}"
+            )
+        return f"{self._commit()} in {words.code(self.history_file)}"
 
     @property
     def ambiguous(self) -> bool:
@@ -212,8 +228,9 @@ class Tombstone:
         if self.candidates < 2:
             return ""
         if self.from_history:
+            commits = "snapshots" if self.snapshot else "`DELETE`s"
             return (
-                f"{self.candidates} `DELETE`s in {words.code(self.history_file)} removed rows "
+                f"{self.candidates} {commits} in {words.code(self.history_file)} removed rows "
                 "from `--since` on; the first was taken"
             )
         verbs = {"DROP": "dropped", "TRUNCATE": "truncated", "OVERWRITE": "overwrote"}
@@ -383,7 +400,11 @@ class Scope(scope_module.Scope):
         if self.tombstone.choice():
             out.append(("candidates", self.tombstone.choice()))
         if self.tombstone.asserted_at is not None:
-            source = "history's `DELETE`" if self.tombstone.from_history else "emitted event"
+            source = (
+                ("metadata's snapshot" if self.tombstone.snapshot else "history's `DELETE`")
+                if self.tombstone.from_history
+                else "emitted event"
+            )
             out.append(
                 (
                     "superseded",
@@ -608,6 +629,32 @@ def _from_history(history: TableHistory, typed: Tombstone, since: datetime) -> T
     )
 
 
+def _from_metadata(table: TableMetadata, typed: Tombstone, since: datetime) -> Tombstone:
+    """The erasure's instant from the erased Iceberg table's metadata, or *typed* (#91).
+
+    The first snapshot at or after `--since` that removed rows on balance, as
+    `_from_history` takes the first `DELETE` from a Delta history; see
+    `tablemetadata.Snapshot.removed` for what counts, since Spark's `DELETE` commits
+    an `overwrite`, as a rewrite does.
+    """
+    found = tablemetadata.deletions(table, utc(since))
+    if not found:
+        return typed
+    first = found[0]
+    return replace(
+        typed,
+        at=first.committed,
+        provenance=Provenance.HISTORY,
+        asserted_at=utc(since) if utc(since) != first.committed else None,
+        candidates=len(found),
+        chosen_by_since=True,
+        history_file=table.file,
+        snapshot=first.id,
+        operation=first.operation,
+        deleted_rows=first.removed,
+    )
+
+
 def build(
     events: Iterable[Event],
     *,
@@ -637,6 +684,9 @@ def build(
     if since is not None and not tombstone.evidenced and dataset in delta_keys:
         logged = tablehistory.named(histories, dataset, delta_keys)
         tombstone = _from_history(logged, tombstone, since) if logged else tombstone
+    if since is not None and not tombstone.evidenced and _history(events, dataset) == "iceberg":
+        table = tablemetadata.located(tables, locations.get(dataset, ""))
+        tombstone = _from_metadata(table, tombstone, since) if table else tombstone
 
     # Indexed by what each run read, which is the one difference from
     # `provenance`: that module indexes by what runs wrote.
@@ -861,7 +911,7 @@ def _boundary(
     if erased and not tombstone.evidenced:
         return at, "`--since`"
     if erased and tombstone.from_history:
-        return at, f"the `DELETE` at version {tombstone.version}"
+        return at, tombstone._commit()
     candidates = sorted(
         (utc(e.event_time), e.run.run_id)
         for e in events

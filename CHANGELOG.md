@@ -8,6 +8,22 @@ before `1.0`.
 
 ## Unreleased
 
+- **An Iceberg table's metadata gives the erasure's instant** (#91), as a Delta
+  history's `DELETE` does since 0.41.0. With `--since` and `--table-metadata`, the
+  first snapshot of the erased table at or after `--since` that removed rows becomes
+  the tombstone, counted as evidence: the tombstone line names the metadata file, the
+  snapshot, its operation and the rows it removed, and the record no longer withholds
+  the mark for a typed date. Spark's `DELETE` commits an `overwrite`, so a snapshot
+  counts by its summary's counts rather than its operation, by how far the table's
+  live rows fell, so an `UPDATE` in either delete mode does not count. The count is a
+  lower bound, checked against a real capture of every kind of write in copy-on-write,
+  merge-on-read and format 3 deletion vectors: it never counts high, and where it counts
+  low the erasure stays on `--since`. The JSON's
+  `tombstone.history` gains `snapshot` and `operation`, beside the paths a sign-off
+  covers. Before this, an Iceberg erasure could never earn the mark. A sign-off
+  covers the tombstone's instant and provenance and the record's reasons, so a signed
+  Iceberg erasure made with `--since` and `--table-metadata` reopens.
+
 ## 0.41.1 — 2026-12-06
 
 - **An erased table nothing reads still gets a reason for its own files** (#90). A record

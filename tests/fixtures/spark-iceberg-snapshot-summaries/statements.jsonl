@@ -1,0 +1,36 @@
+{"table":"orders_cow","statement":"create with 6 orders","snapshot":"5329649971820891726"}
+{"table":"orders_cow","statement":"append 2 orders","snapshot":"5733535459370303777","rows_before":6,"rows_after":8}
+{"table":"orders_cow","statement":"DELETE 1 order (the erasure)","snapshot":"7794374088940515370","rows_before":8,"rows_after":7}
+{"table":"orders_cow","statement":"UPDATE 1 order, no row removed","snapshot":"483757422873600560","rows_before":7,"rows_after":7}
+{"table":"orders_cow","statement":"MERGE that deletes 1 order","snapshot":"7929517528527687295","rows_before":7,"rows_after":6}
+{"table":"orders_cow","statement":"MERGE that updates 1 order and inserts 1, no row removed","snapshot":"7990094561835939935","rows_before":6,"rows_after":7}
+{"table":"orders_cow","statement":"rewrite_data_files compaction","snapshot":"3979795858128870581","rows_before":7,"rows_after":7}
+{"table":"orders_cow","statement":"INSERT OVERWRITE that drops 1 order","snapshot":"6154508081468126925","rows_before":7,"rows_after":6}
+{"table":"orders_cow","statement":"INSERT OVERWRITE with every order kept","snapshot":"3374145739500902964","rows_before":6,"rows_after":6}
+{"table":"orders_mor","statement":"create with 6 orders","snapshot":"5764518076400193133"}
+{"table":"orders_mor","statement":"append 2 orders","snapshot":"8863633048548663208","rows_before":6,"rows_after":8}
+{"table":"orders_mor","statement":"DELETE 1 order (the erasure)","snapshot":"7756217052423433289","rows_before":8,"rows_after":7}
+{"table":"orders_mor","statement":"UPDATE 1 order, no row removed","snapshot":"5893703147257729109","rows_before":7,"rows_after":7}
+{"table":"orders_mor","statement":"MERGE that deletes 1 order","snapshot":"547164102598715818","rows_before":7,"rows_after":6}
+{"table":"orders_mor","statement":"MERGE that updates 1 order and inserts 1, no row removed","snapshot":"1237673567178614151","rows_before":6,"rows_after":7}
+{"table":"orders_mor","statement":"rewrite_data_files compaction","snapshot":"1039186605521017219","rows_before":7,"rows_after":7}
+{"table":"orders_mor","statement":"INSERT OVERWRITE that drops 1 order","snapshot":"4788188971644959974","rows_before":7,"rows_after":6}
+{"table":"orders_mor","statement":"INSERT OVERWRITE with every order kept","snapshot":"6410353303889805936","rows_before":6,"rows_after":6}
+{"table":"orders_dv","statement":"create with 6 orders","snapshot":"4235740528655488360"}
+{"table":"orders_dv","statement":"append 2 orders","snapshot":"2739828682622793184","rows_before":6,"rows_after":8}
+{"table":"orders_dv","statement":"DELETE 1 order (the erasure)","snapshot":"4591379690906686489","rows_before":8,"rows_after":7}
+{"table":"orders_dv","statement":"UPDATE 1 order, no row removed","snapshot":"3410772292062721865","rows_before":7,"rows_after":7}
+{"table":"orders_dv","statement":"MERGE that deletes 1 order","snapshot":"415881964474399408","rows_before":7,"rows_after":6}
+{"table":"orders_dv","statement":"MERGE that updates 1 order and inserts 1, no row removed","snapshot":"5841145921801359890","rows_before":6,"rows_after":7}
+{"table":"orders_dv","statement":"rewrite_data_files compaction","snapshot":"8914171471074620475","rows_before":7,"rows_after":7}
+{"table":"orders_dv","statement":"INSERT OVERWRITE that drops 1 order","snapshot":"1654289742227827409","rows_before":7,"rows_after":6}
+{"table":"orders_dv","statement":"INSERT OVERWRITE with every order kept","snapshot":"6286701003492840769","rows_before":6,"rows_after":6}
+{"table":"orders_mixed","statement":"create with 6 orders","snapshot":"3564170948940043812"}
+{"table":"orders_mixed","statement":"append 2 orders","snapshot":"315889297848709605","rows_before":6,"rows_after":8}
+{"table":"orders_mixed","statement":"DELETE 1 order (the erasure)","snapshot":"5676766008659284261","rows_before":8,"rows_after":7}
+{"table":"orders_mixed","statement":"UPDATE 1 order, no row removed","snapshot":"5111782247398598046","rows_before":7,"rows_after":7}
+{"table":"orders_mixed","statement":"MERGE that deletes 1 order","snapshot":"8180591788016412689","rows_before":7,"rows_after":6}
+{"table":"orders_mixed","statement":"MERGE that updates 1 order and inserts 1, no row removed","snapshot":"2909885266032880062","rows_before":6,"rows_after":7}
+{"table":"orders_mixed","statement":"rewrite_data_files compaction","snapshot":"6401654289151855708","rows_before":7,"rows_after":7}
+{"table":"orders_mixed","statement":"INSERT OVERWRITE that drops 1 order","snapshot":"4332908485034221307","rows_before":7,"rows_after":6}
+{"table":"orders_mixed","statement":"INSERT OVERWRITE with every order kept","snapshot":"422856203454006362","rows_before":6,"rows_after":6}

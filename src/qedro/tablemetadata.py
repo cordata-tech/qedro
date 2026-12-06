@@ -14,8 +14,15 @@ its `last-updated-ms`, which the record names.
 
 Read, from the table spec (https://iceberg.apache.org/spec/#table-metadata-fields),
 and checked against files Iceberg 1.12.0's REST catalog served: `location`,
-`last-updated-ms`, `current-snapshot-id`, `snapshots[]` with `snapshot-id` and
-`timestamp-ms`, and `refs`, the branches and tags, each naming a `snapshot-id`.
+`last-updated-ms`, `current-snapshot-id`, `snapshots[]` with `snapshot-id`,
+`timestamp-ms` and `summary`, and `refs`, the branches and tags, each naming a
+`snapshot-id`.
+
+The metadata also says when the erasure happened (#91), as a Delta history's `DELETE`
+does (#82). A row-level `DELETE` sends no `lifecycleStateChange`, and Spark's
+copy-on-write `DELETE` commits an `overwrite`, as `INSERT OVERWRITE`, `UPDATE` and
+`MERGE` do, so the operation's name cannot say which commit removed rows. The
+summary's counts can: `REMOVES` and `removed`.
 """
 
 from __future__ import annotations
@@ -33,14 +40,37 @@ from .errors import ConfigError
 #: A directory of metadata holds `NNNNN-<uuid>.metadata.json` or `vN.metadata.json`.
 SUFFIXES = (".metadata.json", ".json")
 
+#: Snapshot operations that can remove rows (#91). `append` only adds, and `replace`
+#: rewrites files without changing what the table holds, as a compaction does.
+REMOVES = ("delete", "overwrite")
+
 
 @dataclass(frozen=True)
 class Snapshot:
     """One snapshot the table keeps: its id, as the lineage's `version` facet gives
-    it, and when it was committed."""
+    it, when it was committed, and what its summary says it did."""
 
     id: str
     committed: datetime
+    #: The summary's `operation`: `append`, `replace`, `overwrite` or `delete`.
+    operation: str = ""
+    #: Rows the commit removed on balance (#91): how far the table's live rows fell,
+    #: which is the records in the data files it removed less those it wrote back, plus
+    #: the position deletes it added less those it removed. A copy-on-write `DELETE`
+    #: rewrites a file without the row, so it removes the file's records and adds all
+    #: but one back; a merge-on-read one adds a position delete or deletion vector. An
+    #: `UPDATE` in either mode comes to 0, including a merge-on-read one, which replaces
+    #: the table's delete file with one holding the old positions and the new.
+    #: Equality deletes added are left out, since an upserting writer sends them on
+    #: every write.
+    #:
+    #: It is a lower bound. A commit that removes data files while position or equality
+    #: deletes it leaves in place were outstanding may count rows those deletes had
+    #: already removed: a copy-on-write `UPDATE` of a file with a merge-on-read delete
+    #: in it removes 3 records and writes 2 back, and the delete stays. So up to that
+    #: many records are not counted, and such a commit can count low, never high; one
+    #: that counts nothing leaves the erasure on `--since`.
+    removed: int = 0
 
 
 @dataclass(frozen=True)
@@ -68,6 +98,19 @@ def load(paths: Sequence[str]) -> tuple[TableMetadata, ...]:
     return tuple(_read(f) for f in supplied.files(paths, SUFFIXES, what="table metadata"))
 
 
+def deletions(table: TableMetadata, since: datetime) -> list[Snapshot]:
+    """The snapshots at or after *since* that removed rows, oldest first (#91).
+
+    Without `--since` none is asked for: on a table pruned or rebuilt on a schedule,
+    the latest commit that removed rows is as likely the schedule as the erasure.
+    """
+    return sorted(
+        (s for s in table.snapshots
+         if s.operation in REMOVES and s.committed >= since and s.removed > 0),
+        key=lambda s: (s.committed, s.id),
+    )  # fmt: skip
+
+
 def located(tables: Sequence[TableMetadata], location: str) -> TableMetadata | None:
     """The metadata whose table lives at *location*, the dataset's storage path."""
     wanted = location.rstrip("/")
@@ -87,7 +130,12 @@ def _read(file: Path) -> TableMetadata:
             f"{file}: not an Iceberg table's metadata — it needs `location` and `last-updated-ms`"
         )
     snapshots = tuple(
-        Snapshot(id=str(s["snapshot-id"]), committed=_time(s["timestamp-ms"]))
+        Snapshot(
+            id=str(s["snapshot-id"]),
+            committed=_time(s["timestamp-ms"]),
+            operation=str(_summary(s).get("operation", "")),
+            removed=_removed(_summary(s)),
+        )
         for s in raw.get("snapshots") or []
         if isinstance(s, Mapping) and isinstance(s.get("timestamp-ms"), int)
         and s.get("snapshot-id") is not None
@@ -106,6 +154,31 @@ def _read(file: Path) -> TableMetadata:
         snapshots=snapshots,
         refs=refs,
     )
+
+
+def _summary(snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
+    summary = snapshot.get("summary")
+    return summary if isinstance(summary, Mapping) else {}
+
+
+def _removed(summary: Mapping[str, Any]) -> int:
+    """Rows a snapshot removed on balance; see `Snapshot.removed`."""
+
+    def number(key: str) -> int:
+        try:
+            return int(summary.get(key, 0))
+        except (TypeError, ValueError):
+            return 0
+
+    records = number("deleted-records") - number("added-records")
+    deletes = number("added-position-deletes") - number("removed-position-deletes")
+    # Deletes outstanding before this commit that it did not remove: the records it took
+    # out with its data files may include rows they had already removed.
+    outstanding = (number("total-position-deletes") - number("added-position-deletes")) + (
+        number("total-equality-deletes") - number("added-equality-deletes")
+    )
+    already = min(max(outstanding, 0), number("deleted-records"))
+    return max(records + deletes - already, 0)
 
 
 def _time(ms: Any) -> datetime:
