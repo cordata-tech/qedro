@@ -8,6 +8,16 @@ before `1.0`.
 
 ## Unreleased
 
+- **A Delta table's history gives the erasure's instant** (#82). With `--since` and
+  `--table-history`, the first `DELETE` in the erased table's history at or after
+  `--since` that removed rows becomes the tombstone, counted as evidence: the record
+  measures every descendant against its commit time, names the export and version on
+  the tombstone line, and no longer withholds the mark for a typed date. Before this
+  every Delta erasure withheld it, because a `DELETE` sends no `lifecycleStateChange`.
+  `MERGE` and `UPDATE` rows do not count, and without `--since` the history is not
+  asked. The JSON's `tombstone.provenance` can now be `history`, which changes a
+  covered field on such a record and so reopens its sign-off; `tombstone.history`
+  (file, version, rows removed) is new, beside the covered paths.
 - **A dbt seed's reload counts as removing the table's files** (#83). Databricks records
   it as a `CREATE OR REPLACE TABLE` with no metrics, then a `WRITE` into the new table,
   so `--table-history` read it as removing nothing and withheld the mark on a re-seeded

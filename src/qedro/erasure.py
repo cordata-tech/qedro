@@ -128,7 +128,8 @@ class Tombstone:
     """When the erasure happened, and whether anybody proved it.
 
     `FACET` is an emitted `lifecycleStateChange` naming the dataset as dropped,
-    truncated or overwritten. `DECLARED` is a date typed on the command line —
+    truncated or overwritten. `HISTORY` is a `DELETE` that removed rows, in the
+    erased Delta table's own history export, at or after `--since` (#82). `DECLARED` is a date typed on the command line —
     usable everywhere, which is the point, and an assertion, which the record has
     to say.
     """
@@ -152,10 +153,22 @@ class Tombstone:
     #: Otherwise the latest was taken, which on a table overwritten nightly is
     #: last night's run rather than the erasure.
     chosen_by_since: bool = False
+    #: Where a `HISTORY` instant came from: the export, the version and what it
+    #: removed, so the record can point at the row (#82).
+    history_file: str = ""
+    version: int | None = None
+    deleted_rows: int = 0
 
     @property
     def evidenced(self) -> bool:
-        return self.provenance is Provenance.FACET
+        return self.provenance in (Provenance.FACET, Provenance.HISTORY)
+
+    @property
+    def from_history(self) -> bool:
+        return self.provenance is Provenance.HISTORY
+
+    def _row(self) -> str:
+        return f"the `DELETE` at version {self.version} in {words.code(self.history_file)}"
 
     @property
     def ambiguous(self) -> bool:
@@ -170,6 +183,11 @@ class Tombstone:
     def describe(self) -> str:
         if self.at is None:
             return "no erasure instant"
+        if self.from_history:
+            return (
+                f"{self.at.isoformat()} — {self._row()}, which removed "
+                f"{count(self.deleted_rows, 'row')}"
+            )
         if self.evidenced and self.state in REMOVALS:
             return f"{self.at.isoformat()} — emitted {self.state.lower()}"
         if self.evidenced:
@@ -185,12 +203,19 @@ class Tombstone:
         line above already says it was not a drop or truncate, so the verdict
         calling it *an emitted erasure* contradicted it.
         """
+        if self.from_history:
+            return f"every descendant was written after {self._row()}"
         return f"every descendant was written after the emitted {self.state.lower()}"
 
     def choice(self) -> str:
         """Which candidate was taken and why, or "" when there was only one."""
         if self.candidates < 2:
             return ""
+        if self.from_history:
+            return (
+                f"{self.candidates} `DELETE`s in {words.code(self.history_file)} removed rows "
+                "from `--since` on; the first was taken"
+            )
         verbs = {"DROP": "dropped", "TRUNCATE": "truncated", "OVERWRITE": "overwrote"}
         did = [verbs[s] for s in ("DROP", "TRUNCATE", "OVERWRITE") if s in self.candidate_states]
         done = did[0] if len(did) == 1 else f"{', '.join(did[:-1])} or {did[-1]}"
@@ -358,12 +383,13 @@ class Scope(scope_module.Scope):
         if self.tombstone.choice():
             out.append(("candidates", self.tombstone.choice()))
         if self.tombstone.asserted_at is not None:
+            source = "history's `DELETE`" if self.tombstone.from_history else "emitted event"
             out.append(
                 (
                     "superseded",
                     (
                         f"`--since` said {self.tombstone.asserted_at.isoformat()}; the "
-                        "emitted event is what the descendants were measured against"
+                        f"{source} is what the descendants were measured against"
                     ),
                 )
             )
@@ -556,6 +582,32 @@ def find_tombstone(events: Iterable[Event], dataset: str, *, since: datetime | N
     return Tombstone(dataset=dataset)
 
 
+def _from_history(history: TableHistory, typed: Tombstone, since: datetime) -> Tombstone:
+    """The erasure's instant from the erased table's own history, or *typed* (#82).
+
+    The first `DELETE` at or after `--since` that removed rows: `--since` says when the
+    erasure was asked for, as it picks among emitted drops, and the first removal
+    after it is the one that could have carried it out. Without `--since` the history
+    is not asked, since a `DELETE` on a table pruned on a schedule is then as likely
+    the schedule as the erasure.
+    """
+    found = tablehistory.deletions(history, utc(since))
+    if not found:
+        return typed
+    first = found[0]
+    return replace(
+        typed,
+        at=first.at,
+        provenance=Provenance.HISTORY,
+        asserted_at=utc(since) if utc(since) != first.at else None,
+        candidates=len(found),
+        chosen_by_since=True,
+        history_file=history.file,
+        version=first.version,
+        deleted_rows=first.count("numDeletedRows"),
+    )
+
+
 def build(
     events: Iterable[Event],
     *,
@@ -576,6 +628,15 @@ def build(
     """
     events = list(events)
     tombstone = find_tombstone(events, dataset, since=since)
+    locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
+    # The datasets a Delta history export can be meant for (#89): an export names its
+    # table, and one that ends more than one of these keys is ambiguous.
+    delta_keys = (
+        {key for key in locations if _history(events, key) == "delta"} if histories else set()
+    )
+    if since is not None and not tombstone.evidenced and dataset in delta_keys:
+        logged = tablehistory.named(histories, dataset, delta_keys)
+        tombstone = _from_history(logged, tombstone, since) if logged else tombstone
 
     # Indexed by what each run read, which is the one difference from
     # `provenance`: that module indexes by what runs wrote.
@@ -641,12 +702,6 @@ def build(
     kept = ([(dataset, history)] if history else []) + [
         (d.dataset, d.history) for d in descendants if d.history and d.reached
     ]
-    locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
-    # The datasets a Delta history export can be meant for (#89): an export names its
-    # table, and one that ends more than one of these keys is ambiguous.
-    delta_keys = (
-        {key for key in locations if _history(events, key) == "delta"} if histories else set()
-    )
     checked: list[HistoryCheck] = []
     delta_checked: list[DeltaCheck] = []
     unchecked: list[tuple[str, str]] = []
@@ -805,6 +860,8 @@ def _boundary(
     at = tombstone.at
     if erased and not tombstone.evidenced:
         return at, "`--since`"
+    if erased and tombstone.from_history:
+        return at, f"the `DELETE` at version {tombstone.version}"
     candidates = sorted(
         (utc(e.event_time), e.run.run_id)
         for e in events

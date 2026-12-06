@@ -1405,6 +1405,15 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             "chosen_by_since": record.tombstone.chosen_by_since,
             # The line the text and PDF print, so a consumer shows the same words.
             "describe": record.tombstone.describe(),
+            # The history row the instant came from, when it came from one (#82):
+            # beside the paths a sign-off covers, which `provenance` already is.
+            "history": {
+                "file": record.tombstone.history_file,
+                "version": record.tombstone.version,
+                "deleted_rows": record.tombstone.deleted_rows,
+            }
+            if record.tombstone.from_history
+            else None,
         },
         "descendants": [
             {

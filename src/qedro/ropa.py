@@ -98,7 +98,8 @@ class Provenance(StrEnum):
     """Where a field's value came from. Ordered worst-last on purpose.
 
     ``FACET`` is the pipeline saying what it does, in the same event that proves
-    it ran. ``MAPPING`` is a human saying what a pipeline does, in a file that
+    it ran. ``HISTORY`` is the table's own record of an operation, read from an
+    export of its history (#82): only an erasure's instant has it. ``MAPPING`` is a human saying what a pipeline does, in a file that
     nothing verifies. ``CATALOG`` is a catalog's tag on a dataset, read from an
     export of it (#71): what the catalog held when the export was made, not what
     a run carried. Only a classification has it. ``DECLARED`` is a human saying
@@ -108,6 +109,7 @@ class Provenance(StrEnum):
     """
 
     FACET = "facet"
+    HISTORY = "history"
     CATALOG = "catalog"
     MAPPING = "mapping"
     DECLARED = "declared"

@@ -430,3 +430,132 @@ class TestARebuildOnDatabricks:
         examined = tablehistory.examine(self.vacuumed(tmp_path, table), self.ERASED)
         assert examined.held == ""
         assert examined.gone.startswith("removed by `CREATE OR REPLACE TABLE")
+
+
+class TestTheErasureInstantFromTheHistory:
+    """A `DELETE` in the erased Delta table's own history, at or after `--since`, is the
+    erasure's instant and counts as evidence (#82): a Delta `DELETE` sends no
+    `lifecycleStateChange`, so before this every Delta erasure rested on a typed date."""
+
+    DV = "unity-catalog/workspace.delta_probe.customers_dv"
+
+    def test_the_instant_is_the_delete_and_it_is_evidence(self):
+        tombstone = erased_record("after-delete", "customers_dv").tombstone
+        assert tombstone.provenance is erasure.Provenance.HISTORY and tombstone.evidenced
+        assert tombstone.at == datetime(2026, 12, 2, 7, 50, 39, tzinfo=UTC)
+        assert (tombstone.version, tombstone.deleted_rows) == (1, 1)
+        assert tombstone.asserted_at == ASKED["customers_dv"]
+
+    def test_the_record_no_longer_says_it_was_measured_against_a_typed_date(self):
+        reasons = erased_record("after-second-vacuum", "customers_dv").completeness.reasons
+        assert not any("came from `--since`" in r for r in reasons)
+
+    def test_without_since_the_history_is_not_asked(self):
+        record = erasure.build(
+            [], dataset=self.DV, config=CONTROLLER,
+            histories=tablehistory.load([str(FIXTURE / "after-delete")]),
+        )  # fmt: skip
+        assert record.tombstone.at is None
+
+    def test_since_after_the_delete_keeps_the_typed_date(self):
+        events = [
+            parse_event({
+                "eventType": "COMPLETE", "eventTime": "2026-12-02T09:00:00Z",
+                "run": {"runId": "11111111-1111-1111-1111-111111111111"},
+                "job": {"namespace": "acme", "name": "report"},
+                "inputs": [{"namespace": HOST, "name": "workspace.delta_probe.customers_dv"}],
+                "outputs": [{"namespace": HOST, "name": "workspace.delta_probe.report"}],
+            })
+        ]  # fmt: skip
+        record = erasure.build(
+            events, dataset=self.DV, config=CONTROLLER,
+            since=datetime(2026, 12, 2, 8, 0, tzinfo=UTC),
+            histories=tablehistory.load([str(FIXTURE / "after-delete")]),
+        )  # fmt: skip
+        assert record.tombstone.provenance is erasure.Provenance.DECLARED
+
+    @pytest.mark.parametrize(
+        ("operation", "metrics"),
+        [
+            ("DELETE", {"numDeletedRows": "0", "numRemovedFiles": "0"}),
+            ("MERGE", {"numTargetRowsDeleted": "1", "numRemovedFiles": "1"}),
+            ("UPDATE", {"numUpdatedRows": "1", "numRemovedFiles": "1"}),
+        ],
+    )
+    def test_only_a_delete_that_removed_rows_counts(self, tmp_path, operation, metrics):
+        history = written(
+            tmp_path,
+            (0, "2026-12-02T07:00:00Z", "WRITE", {}, {"numOutputRows": "3"}),
+            (1, "2026-12-02T08:30:00Z", operation, {}, metrics),
+        )
+        assert tablehistory.deletions(history, TestTheRule.BOUNDARY) == []
+
+    def test_several_deletes_take_the_first_and_say_so(self, tmp_path):
+        history = written(
+            tmp_path,
+            (0, "2026-12-02T07:00:00Z", "WRITE", {}, {"numOutputRows": "3"}),
+            (2, "2026-12-03T08:00:00Z", "DELETE", {}, {"numDeletedRows": "1"}),
+            (1, "2026-12-02T08:30:00Z", "DELETE", {}, {"numDeletedRows": "2"}),
+            name="workspace.delta_probe.customers_dv",
+        )
+        reads = {"namespace": HOST, "name": "workspace.delta_probe.customers_dv"}
+        events = [
+            parse_event({
+                "eventType": "COMPLETE", "eventTime": "2026-12-04T09:00:00Z",
+                "run": {"runId": "11111111-1111-1111-1111-111111111111"},
+                "job": {"namespace": "acme", "name": "report"},
+                "inputs": [reads],
+                "outputs": [{"namespace": HOST, "name": "workspace.delta_probe.report"}],
+            })
+        ]  # fmt: skip
+        tombstone = erasure.build(
+            events, dataset=self.DV, config=CONTROLLER, since=TestTheRule.BOUNDARY,
+            histories=[history],
+        ).tombstone  # fmt: skip
+        assert (tombstone.version, tombstone.deleted_rows, tombstone.candidates) == (1, 2, 2)
+        assert tombstone.choice().endswith("removed rows from `--since` on; the first was taken")
+
+    def test_the_json_names_the_row_beside_what_a_sign_off_covers(self):
+        document = json.loads(render.FORMATS["json"](erased_record("after-delete", "customers_dv")))
+        tombstone = document["tombstone"]
+        assert (tombstone["provenance"], tombstone["evidenced"]) == ("history", True)
+        assert tombstone["lifecycle_state"] == ""
+        assert tombstone["history"]["version"] == 1
+        assert tombstone["history"]["deleted_rows"] == 1
+        assert tombstone["history"]["file"].endswith("customers_dv.history.json")
+
+    def test_an_emitted_instant_has_no_history_row(self):
+        document = json.loads(
+            render.FORMATS["json"](
+                erasure.build([], dataset=self.DV, config=CONTROLLER, since=ASKED["customers_dv"])
+            )
+        )
+        assert document["tombstone"]["history"] is None
+
+    @pytest.mark.parametrize("fmt", ["text", "markdown", "json", "pdf", "xlsx"])
+    def test_every_format_names_the_delete(self, fmt):
+        out = as_text(render.FORMATS[fmt](erased_record("after-delete", "customers_dv")))
+        # The tombstone's own line; the history check's line names the same version.
+        assert "customers_dv.history.json, which removed 1 row" in out.replace("`", "")
+
+    def test_with_every_table_checked_the_record_earns_the_mark(self, tmp_path):
+        report = tmp_path / "workspace.delta_probe.report.history.json"
+        report.write_text(json.dumps(rows(
+            (0, "2026-12-01T07:00:00Z", "CREATE OR REPLACE TABLE AS SELECT", {}, {"numFiles": "1"}),
+            (1, "2026-12-02T09:00:00Z", "CREATE OR REPLACE TABLE AS SELECT", {},
+             {"numRemovedFiles": "1"}),
+            (2, "2026-12-10T00:00:00Z", "VACUUM START",
+             {"defaultRetentionMillis": "604800000"}, {"numFilesToDelete": "1"}),
+            (3, "2026-12-10T00:00:05Z", "VACUUM END", {"status": "COMPLETED"}, {}),
+        )))  # fmt: skip
+        record = erased_record("after-second-vacuum", "customers_dv", more=[str(report)])
+        assert record.completeness.reasons == ()
+        assert record.completeness.complete
+
+    def test_the_open_source_capture_takes_its_instant_from_the_delete_too(self):
+        tombstone = TestTheOpenSourceDeltaCapture().record("after-delete").tombstone
+        assert tombstone.provenance is erasure.Provenance.HISTORY
+        assert (tombstone.version, tombstone.at.isoformat()) == (
+            1,
+            "2026-12-06T10:19:37.354000+00:00",
+        )

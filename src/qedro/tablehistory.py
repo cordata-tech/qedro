@@ -148,6 +148,24 @@ def _replaces(version: Version) -> bool:
     return version.operation.upper().startswith(REPLACES)
 
 
+def deletions(history: TableHistory, since: datetime) -> list[Version]:
+    """The `DELETE`s at or after *since* that removed rows, oldest first (#82).
+
+    The erasure's instant on a Delta table, which sends no `lifecycleStateChange`
+    for a `DELETE`. Only `DELETE` counts: a `MERGE` or `UPDATE` may remove rows too,
+    but its history row does not say whether that was the erasure or the day's
+    load, and a `DELETE` that removed no rows (`numDeletedRows` 0) erased nothing.
+    """
+    return sorted(
+        (
+            v
+            for v in history.versions
+            if v.operation.upper() == "DELETE" and v.at >= since and v.count("numDeletedRows")
+        ),
+        key=lambda v: v.version,
+    )
+
+
 def examine(history: TableHistory, boundary: datetime) -> Examined:
     """Whether the files *history*'s table used before *boundary* are gone."""
     versions = sorted(history.versions, key=lambda v: v.version)

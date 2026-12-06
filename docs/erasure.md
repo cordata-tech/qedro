@@ -64,7 +64,8 @@ so. So where an event's standard `storage` facet (`storageLayer`) or `catalog` f
 (`framework`) says a dataset is one of those formats, qedro counts it as rewritten in
 its current version only, names it on a `history` line, and withholds the mark with a
 reason naming it, the erased table and each descendant alike. A `DELETE` on such a
-table sends no `lifecycleStateChange`, so its instant comes from `--since`.
+table sends no `lifecycleStateChange`, so its instant comes from `--since`, or on Delta
+from the table's own history export, below.
 
 **A Unity Catalog table is counted as Delta when no event names its format** (#80).
 `dbt-ol` 1.55.0 on Databricks sends no `storage` or `catalog` facet, and Unity Catalog
@@ -142,11 +143,24 @@ files are still there.
 $ qedro erasure lineage/ --dataset workspace.crm.customers --since 2026-12-02T07:50:30Z \
     --table-history histories/
     table history histories/workspace.crm.customers.history.json, as of …: the files
-                  unity-catalog/workspace.crm.customers used before --since, … may still be
+                  unity-catalog/workspace.crm.customers used before the DELETE at version
+                  1, … may still be
                   there: DELETE at version 1, … marked rows deleted with deletion vectors,
                   and no REORG TABLE … APPLY (PURGE) has rewritten their files since, so
                   the rows are still in the table's current files
 ```
+
+**The same export gives the erasure's instant** (#82). With `--since`, the first
+`DELETE` in the erased table's history at or after it that removed rows
+(`numDeletedRows`) is the erasure, and its commit time is what every descendant is
+measured against: the tombstone line names the export and the version, and the record
+no longer withholds the mark for a typed date. That is the same footing as an emitted
+drop, because the history is the table's own record of the operation, and the mark was
+already earned on what the same file says about `VACUUM`. A `MERGE` or `UPDATE` does
+not count, since its row cannot say whether it was the erasure or the day's load, and
+without `--since` the history is not asked, since on a table pruned on a schedule the
+latest `DELETE` is as likely the schedule. In the JSON, `tombstone.provenance` is
+`history` and `tombstone.history` names the file, the version and the rows removed.
 
 Hudi keeps its history differently, and stays withheld until something reads it.
 
@@ -157,7 +171,8 @@ small set of events that branches and shows all of them; `--out erasure.pdf` dra
 **The tombstone is evidence or an assertion.** OpenLineage already has the facet —
 `lifecycleStateChange`, whose `DROP`, `TRUNCATE` and `OVERWRITE` values are erasures
 and whose `ALTER`, `CREATE` and `RENAME` values are not. An erasure job that emits it
-gives an instant somebody proved. `--since` gives the same instant typed by hand, works
+gives an instant somebody proved, as does a Delta table's history (above). `--since`
+gives the same instant typed by hand, works
 against any lineage at all, and withholds the mark, because every write below is then
 measured against a date rather than an event. It does not cut the read: what descends
 from the erased dataset is known from runs before the erasure, and a descendant nothing
