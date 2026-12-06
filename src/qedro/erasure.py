@@ -333,6 +333,9 @@ class Scope(scope_module.Scope):
     #: name a table no dataset in the events is (#81).
     delta_checked: tuple[DeltaCheck, ...] = ()
     history_unmatched: tuple[str, ...] = ()
+    #: Exports whose name ends the key of more than one Delta dataset, so none is
+    #: chosen (#89).
+    history_ambiguous: tuple[str, ...] = ()
 
     OUT_OF_VIEW = (
         "This record covers datasets, not rows. It can show that a dataset descends "
@@ -406,6 +409,18 @@ class Scope(scope_module.Scope):
                         f"{words.codes(self.history_unmatched)} {plural(n, 'is', 'are')} the "
                         f"history of {plural(n, 'a table', 'tables')} no dataset in the events "
                         "is, so not used"
+                    ),
+                )
+            )
+        if self.history_ambiguous:
+            n = len(self.history_ambiguous)
+            out.append(
+                (
+                    "table history",
+                    (
+                        f"{words.codes(self.history_ambiguous)} {plural(n, 'names', 'name')} "
+                        "a table more than one dataset in the events ends in, so "
+                        f"{plural(n, 'it is', 'they are')} not used for any"
                     ),
                 )
             )
@@ -627,12 +642,17 @@ def build(
         (d.dataset, d.history) for d in descendants if d.history and d.reached
     ]
     locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
+    # The datasets a Delta history export can be meant for (#89): an export names its
+    # table, and one that ends more than one of these keys is ambiguous.
+    delta_keys = (
+        {key for key in locations if _history(events, key) == "delta"} if histories else set()
+    )
     checked: list[HistoryCheck] = []
     delta_checked: list[DeltaCheck] = []
     unchecked: list[tuple[str, str]] = []
     for key, fmt in kept:
         table = tablemetadata.located(tables, locations.get(key, "")) if fmt == "iceberg" else None
-        logged = tablehistory.named(histories, key) if fmt == "delta" else None
+        logged = tablehistory.named(histories, key, delta_keys) if fmt == "delta" else None
         if tombstone.at is None or (table is None and logged is None):
             unchecked.append((key, fmt))
             continue
@@ -647,7 +667,8 @@ def build(
                     boundary_from=what, held=examined.held, gone=examined.gone,
                 )
             )  # fmt: skip
-    named = {h.file for key in locations if (h := tablehistory.named(histories, key))}
+    named = {h.file for key in delta_keys if (h := tablehistory.named(histories, key, delta_keys))}
+    ambiguous = tablehistory.ambiguous(histories, delta_keys)
     stored = {location.rstrip("/") for location in locations.values()}
     scope = replace(
         scope,
@@ -657,7 +678,10 @@ def build(
         history_checked=tuple(checked),
         metadata_unmatched=tuple(t.file for t in tables if t.location.rstrip("/") not in stored),
         delta_checked=tuple(delta_checked),
-        history_unmatched=tuple(h.file for h in histories if h.file not in named),
+        history_unmatched=tuple(
+            h.file for h in histories if h.file not in named and h.file not in ambiguous
+        ),
+        history_ambiguous=ambiguous,
     )
     return Record(
         controller=config.controller,

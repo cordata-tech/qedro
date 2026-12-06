@@ -114,9 +114,14 @@ table still keeps: a version's files stay in storage until `VACUUM` removes them
 `VACUUM` keeps every file removed more recently than its retention window, seven days
 by default. The table's history, which `DESCRIBE HISTORY` gives, records what each
 operation did to the files, and that is what qedro reads. Export it as JSON, one file
-per table named after it, `<catalog>.<schema>.<table>.history.json`, and pass the file
-or a directory with `--table-history`; it is matched to a dataset by its Unity Catalog
-name. The files from before the erasure are gone when:
+per table named after it, `<catalog>.<schema>.<table>.history.json`, or
+`<schema>.<table>.history.json` where the catalog has no catalog level, as open-source
+Spark's own does, and pass the file or a directory with `--table-history`. It is matched
+to the dataset whose key ends in that name: `unity-catalog/<catalog.schema.table>` on
+Databricks, or the `symlinks` table name open-source Spark gives, such as
+`file:/<warehouse>/acme.customers` (#89). An export whose name ends more than one
+Delta dataset's key is used for none and named on the scope's `table history` line.
+The files from before the erasure are gone when:
 
 - a write since then removed them, which is the first one reporting `numRemovedFiles`;
 - where that write only marked the rows with deletion vectors, as a `DELETE` does on a

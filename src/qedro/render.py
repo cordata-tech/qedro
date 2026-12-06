@@ -1490,6 +1490,8 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
                 for c in record.scope.delta_checked
             ],
             "table_history_unmatched": list(record.scope.history_unmatched),
+            # Exports whose name ends more than one Delta dataset's key, used for none (#89).
+            "table_history_ambiguous": list(record.scope.history_ambiguous),
             "rebuilt": record.scope.rebuilt,
             "written": record.scope.written,
             "appended": record.scope.appended,

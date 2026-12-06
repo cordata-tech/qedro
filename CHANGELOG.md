@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+- **`--table-history` reads a Delta table outside Unity Catalog** (#89). An export is
+  matched to the dataset whose key ends in its name, so open-source Spark's own catalog
+  (`file:/<warehouse>` + `acme.customers` in `symlinks`) is matched as Unity Catalog
+  was, and an export may be named `<schema>.<table>.history.json` where the catalog has
+  no catalog level. An export whose name ends more than one Delta dataset's key is used
+  for none, and the JSON gains `scope.table_history_ambiguous`. Tested against open-source
+  Delta Lake 4.4.1 on Spark 4.1, which writes the same history Databricks does.
+
 ## 0.39.0 — 2026-12-06
 
 - **A Snowflake table is one dataset whatever case it is named in** (#85). `dbt-ol`

@@ -1,0 +1,183 @@
+[
+  {
+    "version": 6,
+    "timestamp": "2026-12-06 10:21:40.974000",
+    "userId": null,
+    "userName": null,
+    "operation": "VACUUM END",
+    "operationParameters": {
+      "status": "COMPLETED"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": 5,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": true,
+    "operationMetrics": {
+      "numVacuumedDirectories": "1",
+      "numDeletedFiles": "2"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  },
+  {
+    "version": 5,
+    "timestamp": "2026-12-06 10:21:32.724000",
+    "userId": null,
+    "userName": null,
+    "operation": "VACUUM START",
+    "operationParameters": {
+      "retentionCheckEnabled": "false",
+      "defaultRetentionMillis": "1000"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": 4,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": true,
+    "operationMetrics": {
+      "sizeOfDataToDelete": "2582",
+      "numFilesToDelete": "2"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  },
+  {
+    "version": 4,
+    "timestamp": "2026-12-06 10:21:05.534000",
+    "userId": null,
+    "userName": null,
+    "operation": "REORG",
+    "operationParameters": {
+      "applyPurge": "true",
+      "predicate": "[]"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": 3,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": false,
+    "operationMetrics": {
+      "numRemovedBytes": "2539",
+      "p50FileSize": "2525",
+      "p25FileSize": "2525",
+      "numAddedFiles": "1",
+      "minFileSize": "2525",
+      "p75FileSize": "2525",
+      "numDeletionVectorsRemoved": "1",
+      "numAddedBytes": "2525",
+      "maxFileSize": "2525",
+      "numRemovedFiles": "1"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  },
+  {
+    "version": 3,
+    "timestamp": "2026-12-06 10:20:57.741000",
+    "userId": null,
+    "userName": null,
+    "operation": "VACUUM END",
+    "operationParameters": {
+      "status": "COMPLETED"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": 2,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": true,
+    "operationMetrics": {
+      "numVacuumedDirectories": "1",
+      "numDeletedFiles": "0"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  },
+  {
+    "version": 2,
+    "timestamp": "2026-12-06 10:20:47.855000",
+    "userId": null,
+    "userName": null,
+    "operation": "VACUUM START",
+    "operationParameters": {
+      "retentionCheckEnabled": "false",
+      "defaultRetentionMillis": "1000"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": 1,
+    "isolationLevel": "SnapshotIsolation",
+    "isBlindAppend": true,
+    "operationMetrics": {
+      "sizeOfDataToDelete": "0",
+      "numFilesToDelete": "0"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  },
+  {
+    "version": 1,
+    "timestamp": "2026-12-06 10:19:37.354000",
+    "userId": null,
+    "userName": null,
+    "operation": "DELETE",
+    "operationParameters": {
+      "predicate": "[\"(customer_id#2100 = C0001)\"]"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": 0,
+    "isolationLevel": "Serializable",
+    "isBlindAppend": false,
+    "operationMetrics": {
+      "numDeletionVectorsUpdated": "0",
+      "numAddedFiles": "0",
+      "executionTimeMs": "6207",
+      "numDeletionVectorsRemoved": "0",
+      "numRemovedFiles": "0",
+      "rewriteTimeMs": "0",
+      "numRemovedBytes": "0",
+      "scanTimeMs": "0",
+      "numCopiedRows": "0",
+      "numDeletionVectorsAdded": "1",
+      "numAddedChangeFiles": "0",
+      "numDeletedRows": "1",
+      "numAddedBytes": "0"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  },
+  {
+    "version": 0,
+    "timestamp": "2026-12-06 10:19:12.081000",
+    "userId": null,
+    "userName": null,
+    "operation": "CREATE TABLE AS SELECT",
+    "operationParameters": {
+      "partitionBy": "[]",
+      "description": null,
+      "properties": "{\"delta.deletedFileRetentionDuration\":\"interval 1 seconds\",\"delta.enableDeletionVectors\":\"true\"}",
+      "clusterBy": "[]",
+      "isManaged": "true"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": null,
+    "isolationLevel": "Serializable",
+    "isBlindAppend": true,
+    "operationMetrics": {
+      "numOutputRows": "100",
+      "numOutputBytes": "2539",
+      "numFiles": "1"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  }
+]

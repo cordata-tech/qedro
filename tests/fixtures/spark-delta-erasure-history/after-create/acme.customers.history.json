@@ -1,0 +1,29 @@
+[
+  {
+    "version": 0,
+    "timestamp": "2026-12-06 10:19:12.081000",
+    "userId": null,
+    "userName": null,
+    "operation": "CREATE TABLE AS SELECT",
+    "operationParameters": {
+      "partitionBy": "[]",
+      "description": null,
+      "properties": "{\"delta.deletedFileRetentionDuration\":\"interval 1 seconds\",\"delta.enableDeletionVectors\":\"true\"}",
+      "clusterBy": "[]",
+      "isManaged": "true"
+    },
+    "job": null,
+    "notebook": null,
+    "clusterId": null,
+    "readVersion": null,
+    "isolationLevel": "Serializable",
+    "isBlindAppend": true,
+    "operationMetrics": {
+      "numOutputRows": "100",
+      "numOutputBytes": "2539",
+      "numFiles": "1"
+    },
+    "userMetadata": null,
+    "engineInfo": "Apache-Spark/4.1.4 Delta-Lake/4.4.1"
+  }
+]

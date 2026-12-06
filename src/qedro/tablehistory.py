@@ -24,8 +24,10 @@ the files are still there, so a refused `VERSION AS OF` is not evidence they are
 the rule rests on the file operations the history records.
 
 A user hands qedro one export per table with `--table-history`, named after the table:
-`<catalog>.<schema>.<table>.history.json`, a JSON array of `DESCRIBE HISTORY`'s rows or
-one row per line. `operationParameters` and `operationMetrics` are read as an object or
+`<catalog>.<schema>.<table>.history.json`, or `<schema>.<table>.history.json` where the
+catalog has no catalog level, as open-source Spark's own does (#89); a JSON array of
+`DESCRIBE HISTORY`'s rows or one row per line. It is matched to the dataset whose key
+ends in that name (`named`). `operationParameters` and `operationMetrics` are read as an object or
 as a list of `[key, value]` pairs, the two ways a client returns a map. qedro reads no
 catalog, so a record reproduces from its inputs (`supplied`), and it names the file and
 the newest version the export holds.
@@ -34,7 +36,7 @@ the newest version the export holds.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -102,12 +104,34 @@ def load(paths: Sequence[str]) -> tuple[TableHistory, ...]:
     return tuple(_read(f) for f in supplied.files(paths, SUFFIXES, what="table history"))
 
 
-def named(histories: Sequence[TableHistory], key: str) -> TableHistory | None:
-    """The history of the Unity Catalog table keyed *key*, `unity-catalog/<name>` (#79)."""
-    prefix, _, name = key.partition("/")
-    if prefix != "unity-catalog":
+def _tail(key: str) -> str:
+    """The table's name a dataset's key ends in, after its last `/`, for comparing."""
+    return key.rsplit("/", 1)[-1].lower()
+
+
+def named(
+    histories: Sequence[TableHistory], key: str, keys: Iterable[str] = ()
+) -> TableHistory | None:
+    """The history of the table keyed *key* (#81, #89): the export whose name is the end
+    of the key after its last `/`, where a `symlinks` table identifier puts a table's
+    name: `unity-catalog/<catalog.schema.table>` on Databricks (#79), or
+    `file:/<warehouse>/<schema.table>` from open-source Spark's own catalog. Compared
+    without regard to case, as those catalogs compare a table's name.
+
+    With *keys*, the datasets an export could be meant for, an export whose name ends
+    more than one of them is ambiguous and matches none (`ambiguous`).
+    """
+    tail = _tail(key)
+    found = next((h for h in histories if h.name.lower() == tail), None)
+    if found is None or sum(1 for k in set(keys) if _tail(k) == tail) > 1:
         return None
-    return next((h for h in histories if h.name.lower() == name.lower()), None)
+    return found
+
+
+def ambiguous(histories: Sequence[TableHistory], keys: Iterable[str]) -> tuple[str, ...]:
+    """The exports whose name ends more than one of *keys*, so none is chosen (#89)."""
+    tails = [_tail(k) for k in set(keys)]
+    return tuple(h.file for h in histories if tails.count(h.name.lower()) > 1)
 
 
 #: Metrics a write reports when it marks rows deleted rather than rewriting their files.
@@ -202,10 +226,11 @@ def _read(file: Path) -> TableHistory:
         if name.endswith(suffix):
             name = name[: -len(suffix)]
             break
-    if len(name.split(".")) != 3 or not all(name.split(".")):
+    if len(name.split(".")) not in (2, 3) or not all(name.split(".")):
         raise ConfigError(
             f"{file}: name a table history after its table, "
-            "`<catalog>.<schema>.<table>.history.json`"
+            "`<catalog>.<schema>.<table>.history.json`, or `<schema>.<table>.history.json` "
+            "for a catalog that has no catalog level"
         )
     try:
         text = file.read_text(encoding="utf-8")

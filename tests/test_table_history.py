@@ -91,7 +91,41 @@ class TestReadingAnExport:
         found = history("after-delete", "customers_dv")
         key = "unity-catalog/workspace.delta_probe.customers_dv"
         assert tablehistory.named([found], key) is found
-        assert tablehistory.named([found], "s3://bucket/workspace.delta_probe.customers_dv") is None
+        assert tablehistory.named([found], key.upper().replace("UNITY-CATALOG", "unity-catalog"))
+        assert tablehistory.named([found], "unity-catalog/workspace.delta_probe.other") is None
+
+
+class TestMatchingOutsideUnityCatalog:
+    """Open-source Spark names a Delta table in its own catalog `file:/<warehouse>` +
+    `schema.table` in `symlinks`, with no catalog level (qedro-lab#1, #89)."""
+
+    def export(self, tmp_path, name: str):
+        path = tmp_path / f"{name}.history.json"
+        path.write_text(
+            '[{"version": 0, "timestamp": "2026-12-06 10:00:00", '
+            '"operation": "CREATE TABLE AS SELECT"}]'
+        )
+        [found] = tablehistory.load([str(path)])
+        return found
+
+    def test_a_two_part_name_matches_the_key_it_ends(self, tmp_path):
+        found = self.export(tmp_path, "acme.customers")
+        assert found.name == "acme.customers"
+        assert tablehistory.named([found], "file:/warehouse/acme.customers") is found
+        assert tablehistory.named([found], "file:/warehouse/acme.orders") is None
+
+    def test_a_name_two_datasets_end_in_is_used_for_neither(self, tmp_path):
+        found = self.export(tmp_path, "acme.customers")
+        keys = ["file:/warehouse/acme.customers", "s3://lake/acme.customers"]
+        assert tablehistory.named([found], keys[0], keys) is None
+        assert tablehistory.ambiguous([found], keys) == (found.file,)
+        assert tablehistory.ambiguous([found], keys[:1]) == ()
+
+    def test_a_one_part_name_is_still_an_error(self, tmp_path):
+        path = tmp_path / "customers.history.json"
+        path.write_text('[{"version": 0, "timestamp": "2026-12-06", "operation": "WRITE"}]')
+        with pytest.raises(ConfigError, match="<schema>.<table>.history.json"):
+            tablehistory.load([str(path)])
 
 
 class TestWhatTheRealCaptureShows:
@@ -295,3 +329,49 @@ def test_the_cli_reads_a_table_history(tmp_path, capsys):
     assert check["held"] is None
     # The dv table's export in the same directory names no dataset here.
     assert len(document["scope"]["table_history_unmatched"]) == 1
+
+
+class TestTheOpenSourceDeltaCapture:
+    """Delta Lake 4.4.1 on Spark 4.1 in qedro-lab's image, keyed by Spark's own catalog
+    (`tests/fixtures/spark-delta-erasure`, #89)."""
+
+    EVENTS = Path("tests/fixtures/spark-delta-erasure")
+    HISTORY = Path("tests/fixtures/spark-delta-erasure-history")
+    KEY = "file:/probe/out/warehouse/acme.customers"
+
+    def record(self, stage: str):
+        from qedro.sources import read_dir
+
+        found, report = read_dir(self.EVENTS)
+        assert (report.events, report.skipped_records) == (47, 0)
+        return erasure.build(
+            found,
+            dataset=self.KEY,
+            config=CONTROLLER,
+            since=datetime(2026, 12, 6, 10, 19, 20, tzinfo=UTC),
+            histories=tablehistory.load([str(self.HISTORY / stage)]),
+        )
+
+    def test_the_table_is_keyed_by_its_two_part_name_and_called_delta(self):
+        record = self.record("after-delete")
+        [checked] = record.scope.delta_checked
+        assert checked.dataset == self.KEY
+        assert record.scope.history_assumed == ()
+        assert (record.scope.history_unmatched, record.scope.history_ambiguous) == ((), ())
+
+    @pytest.mark.parametrize(
+        ("stage", "held"),
+        [
+            ("after-delete", "marked rows deleted with deletion vectors"),
+            ("after-vacuum", "no `REORG TABLE … APPLY (PURGE)` has rewritten"),
+            ("after-purge", "no `VACUUM` has completed since"),
+        ],
+    )
+    def test_each_step_before_the_last_vacuum_holds_the_rows(self, stage, held):
+        [checked] = self.record(stage).scope.delta_checked
+        assert held in checked.held and not checked.gone
+
+    def test_after_the_purge_and_a_vacuum_the_files_are_gone(self):
+        [checked] = self.record("after-second-vacuum").scope.delta_checked
+        assert checked.held == ""
+        assert "purged by `REORG` at version 4" in checked.gone
