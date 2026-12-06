@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.39.0 — 2026-12-06
+
 - **A Snowflake table is one dataset whatever case it is named in** (#85). `dbt-ol`
   writes the database as the profile spells it and the schema and table as dbt does,
   `ACME_PROBE.acme.orders`, where Snowflake stores and returns `ACME_PROBE.ACME.ORDERS`.
@@ -16,12 +18,6 @@ before `1.0`.
   finds it typed in any case; the location keeps the name as sent. **A record over
   Snowflake written by 0.38.0 or earlier names its tables differently**, so `qedro diff`
   against it reports them as changed, and a sign-off on it is reopened.
-- **`--tags` reads Snowflake's object tags** (#86), exported from `TAG_REFERENCES` in
-  the database's `INFORMATION_SCHEMA` or in `SNOWFLAKE.ACCOUNT_USAGE`, as Snowflake
-  returns them. It reads a JSON array as well as JSON lines, for any catalog. A table's
-  tag that Snowflake repeats on each column, and a tag on a table that no longer exists,
-  are counted on the scope's `tag export` line and not used; the JSON gains
-  `scope.tag_export.repeated` and `scope.tag_export.gone`.
 - **An erasure counts Snowflake's Time Travel** (#87). Snowflake keeps a table's
   earlier data readable for its retention period, up to a day on the transient tables
   dbt builds and up to 90 days on a permanent one, then seven days of Fail-safe, and
@@ -30,6 +26,12 @@ before `1.0`.
   the mark with a reason saying so, and the JSON names the format `snowflake`,
   `"assumed": true`. **An erasure record over Snowflake that earned the mark no longer
   does.**
+- **`--tags` reads Snowflake's object tags** (#86), exported from `TAG_REFERENCES` in
+  the database's `INFORMATION_SCHEMA` or in `SNOWFLAKE.ACCOUNT_USAGE`, as Snowflake
+  returns them. It reads a JSON array as well as JSON lines, for any catalog. A table's
+  tag that Snowflake repeats on each column, and a tag on a table that no longer exists,
+  are counted on the scope's `tag export` line and not used; the JSON gains
+  `scope.tag_export.repeated` and `scope.tag_export.gone`.
 - **dbt on Snowflake is tested against a real capture**: openlineage-dbt 1.55.0 with
   dbt-snowflake 1.12.5 on a trial account, read by every projection, with Snowflake's
   own tag views and `ACCESS_HISTORY` for the same run kept beside it (#78). The
