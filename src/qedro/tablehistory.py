@@ -9,12 +9,13 @@ Captured on Databricks (serverless SQL, Runtime 19.15, #81) and checked against 
 the operations did to the files, the erased rows are gone from the table's files when:
 
 - the version that removed them is past, which is the first write since that reports
-  removing files (`numRemovedFiles`, as a `DELETE` without deletion vectors did) or,
-  where the write only marked them with deletion vectors (`numDeletionVectorsAdded`),
-  the later `REORG TABLE … APPLY (PURGE)` (`applyPurge`) that rewrote those files. A
-  dbt rebuild, `CREATE OR REPLACE TABLE AS SELECT`, is expected to report the files it
-  replaced the same way; the capture held only first builds, so a rebuild that reports
-  none reads as removing nothing, which withholds;
+  removing files (`numRemovedFiles`, as a `DELETE` without deletion vectors did) or
+  replaces the table (`REPLACES`) or, where the write only marked them with deletion
+  vectors (`numDeletionVectorsAdded`), the later `REORG TABLE … APPLY (PURGE)`
+  (`applyPurge`) that rewrote those files. A dbt model's rebuild, `CREATE OR REPLACE
+  TABLE AS SELECT`, reports the files it replaced in `numRemovedFiles`; a dbt seed's
+  reload is a `CREATE OR REPLACE TABLE` with no metrics at all, then a `WRITE` into the
+  new table, and drops every file all the same (#83);
 - and a `VACUUM` completed whose retention window had passed that version: `VACUUM
   START`'s `specifiedRetentionMillis`, else `defaultRetentionMillis`, before its own
   time is after the removal. A `VACUUM` before the purge removes nothing of them.
@@ -137,6 +138,15 @@ def ambiguous(histories: Sequence[TableHistory], keys: Iterable[str]) -> tuple[s
 #: Metrics a write reports when it marks rows deleted rather than rewriting their files.
 MARKS = ("numDeletionVectorsAdded", "numDeletionVectorsUpdated")
 
+#: Operations that replace a table outright, dropping every file it had whatever their
+#: metrics say: Databricks records a dbt seed's reload as `CREATE OR REPLACE TABLE`
+#: with empty `operationMetrics` (#83), and the `AS SELECT` forms are a model's rebuild.
+REPLACES = ("CREATE OR REPLACE TABLE", "REPLACE TABLE")
+
+
+def _replaces(version: Version) -> bool:
+    return version.operation.upper().startswith(REPLACES)
+
 
 def examine(history: TableHistory, boundary: datetime) -> Examined:
     """Whether the files *history*'s table used before *boundary* are gone."""
@@ -151,7 +161,11 @@ def examine(history: TableHistory, boundary: datetime) -> Examined:
         )
     since = [v for v in versions if v.at >= boundary]
     removal = next(
-        (v for v in since if v.count("numRemovedFiles") or any(v.count(m) for m in MARKS)),
+        (
+            v
+            for v in since
+            if v.count("numRemovedFiles") or _replaces(v) or any(v.count(m) for m in MARKS)
+        ),
         None,
     )
     if removal is None:

@@ -123,7 +123,9 @@ Databricks, or the `symlinks` table name open-source Spark gives, such as
 Delta dataset's key is used for none and named on the scope's `table history` line.
 The files from before the erasure are gone when:
 
-- a write since then removed them, which is the first one reporting `numRemovedFiles`;
+- a write since then removed them, which is the first one reporting `numRemovedFiles`
+  or replacing the table (`CREATE OR REPLACE TABLE`, which is how Databricks records a
+  dbt seed's reload, with no metrics at all, #83);
 - where that write only marked the rows with deletion vectors, as a `DELETE` does on a
   table that has them, a later `REORG TABLE … APPLY (PURGE)` rewrote the files, since a
   `VACUUM` before it removes nothing of the erased rows;

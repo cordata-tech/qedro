@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- **A dbt seed's reload counts as removing the table's files** (#83). Databricks records
+  it as a `CREATE OR REPLACE TABLE` with no metrics, then a `WRITE` into the new table,
+  so `--table-history` read it as removing nothing and withheld the mark on a re-seeded
+  table however many `VACUUM`s followed. A version that replaces the table now counts
+  as removing every file from before, whatever its metrics say. A dbt model's rebuild
+  already reported the file it replaced, captured on Databricks for the first time.
+
 ## 0.40.0 — 2026-12-06
 
 - **`--table-history` reads a Delta table outside Unity Catalog** (#89). An export is

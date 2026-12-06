@@ -375,3 +375,58 @@ class TestTheOpenSourceDeltaCapture:
         [checked] = self.record("after-second-vacuum").scope.delta_checked
         assert checked.held == ""
         assert "purged by `REORG` at version 4" in checked.gone
+
+
+class TestARebuildOnDatabricks:
+    """What dbt's second run writes into a table's history on Databricks (#83): a model's
+    `CREATE OR REPLACE TABLE AS SELECT` reports the file it replaced, a seed's reload is
+    a `CREATE OR REPLACE TABLE` with no metrics and a `WRITE` into the new table."""
+
+    REBUILT = FIXTURE / "dbt-rebuild"
+    #: Between dbt's first build (2026-12-01) and its rebuild (2026-12-06).
+    ERASED = datetime(2026, 12, 3, tzinfo=UTC)
+
+    def history(self, table: str) -> tablehistory.TableHistory:
+        [found] = tablehistory.load([str(self.REBUILT / f"workspace.{table}.history.json")])
+        return found
+
+    def vacuumed(self, tmp_path, table: str):
+        """The real history, with a VACUUM a week after the rebuild, as Databricks writes one."""
+        rows_ = json.loads((self.REBUILT / f"workspace.{table}.history.json").read_text())
+        top = max(r["version"] for r in rows_)
+        rows_ += rows(
+            (top + 1, "2026-12-14T00:00:00Z", "VACUUM START",
+             {"defaultRetentionMillis": "604800000"}, {"numFilesToDelete": "1"}),
+            (top + 2, "2026-12-14T00:00:05Z", "VACUUM END",
+             {"status": "COMPLETED"}, {"numDeletedFiles": "1"}),
+        )  # fmt: skip
+        path = tmp_path / f"workspace.{table}.history.json"
+        path.write_text(json.dumps(rows_))
+        [found] = tablehistory.load([str(path)])
+        return found
+
+    @pytest.mark.parametrize(
+        ("table", "removed_by"),
+        [
+            ("acme.crm_customers", "`CREATE OR REPLACE TABLE AS SELECT` at version 1"),
+            ("raw.customers", "`CREATE OR REPLACE TABLE` at version 2"),
+        ],
+    )
+    def test_a_rebuild_removes_the_files_from_before_until_a_vacuum(self, table, removed_by):
+        examined = tablehistory.examine(self.history(table), self.ERASED)
+        assert examined.held.startswith(f"removed from the table by {removed_by}")
+        assert "no `VACUUM` has completed since" in examined.held
+
+    def test_a_seed_reload_reports_no_removal_and_still_replaces_the_table(self):
+        versions = sorted(self.history("raw.customers").versions, key=lambda v: v.version)
+        reload = [v for v in versions if v.version >= 2]
+        assert [(v.operation, dict(v.metrics)) for v in reload][:1] == [
+            ("CREATE OR REPLACE TABLE", {})
+        ]
+        assert all(v.count("numRemovedFiles") == 0 for v in reload)
+
+    @pytest.mark.parametrize("table", ["acme.crm_customers", "raw.customers"])
+    def test_after_a_vacuum_past_the_retention_window_the_files_are_gone(self, tmp_path, table):
+        examined = tablehistory.examine(self.vacuumed(tmp_path, table), self.ERASED)
+        assert examined.held == ""
+        assert examined.gone.startswith("removed by `CREATE OR REPLACE TABLE")

@@ -31,6 +31,14 @@ directory is the history exported after that step:
 `CREATE TABLE` and `WRITE`, the models as `CREATE OR REPLACE TABLE AS SELECT`. All seven
 have deletion vectors on, which Databricks set by default.
 
+`dbt-rebuild/` is the same seven after a second `dbt-ol seed` and `run` on 2026-12-06
+(#83), `run.sh` again then `history_probe.py dbt-tables dbt-rebuild`, the person
+replaced as above. Each model's rebuild is a `CREATE OR REPLACE TABLE AS SELECT`
+reporting the file it replaced, `numRemovedFiles 1`. Each seed's reload is a `CREATE OR
+REPLACE TABLE` with no `operationMetrics` at all, then a `WRITE` into the new table
+with `numRemovedFiles 0`: it drops every file the table had, and only the operation
+says so.
+
 **What it shows.** The row stays in the table's files after a `DELETE` with deletion
 vectors, and after a `VACUUM` that ran before a purge; it is removed by the `VACUUM`
 whose retention window passed the version that rewrote its file. Databricks refused
