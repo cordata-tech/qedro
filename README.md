@@ -50,7 +50,9 @@ asserts and one that stands on its own evidence.
 
 To see it read events that real emitters sent, [qedro-lab](https://github.com/cordata-tech/qedro-lab)
 runs Airflow, dbt and other emitters in Docker Compose and delivers every event to each
-place qedro reads from.
+place qedro reads from. One day of the lab's records is online in the console, the
+read-only web pages a data protection officer reviews the records in, at
+[cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/), with nothing to install.
 
 ## How it works
 
