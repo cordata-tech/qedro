@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.42.0 — 2026-12-08
+
 - **An Iceberg table's metadata gives the erasure's instant** (#91), as a Delta
   history's `DELETE` does since 0.41.0. With `--since` and `--table-metadata`, the
   first snapshot of the erased table at or after `--since` that removed rows becomes
