@@ -12,6 +12,11 @@ Point qedro at your OpenLineage events. It writes your Art. 30 record of process
 activities, a record of how far an erasure reached, the provenance of a published
 figure, and the history of every data check, as PDF, workbook, Markdown and JSON.
 
+To see those records without installing anything, open
+[cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/): the console, the read-only
+web pages a data protection officer reviews them in, with one day of a fictitious
+company's records.
+
 ![The first pages of three documents qedro writes, side by side. An Art. 30 record of processing activities whose verdict ends with the mark, listing seven activities with purpose, legal basis and where each came from. The provenance of a published dataset, a tree from the dataset back through the runs that produced it, each box naming the job, its commit and the platform, with two reasons the chain is not a proof. An erasure record, a tree of the datasets derived from the erased one, saying in each box whether the erasure reached it, with two tinted boxes it did not reach.](https://raw.githubusercontent.com/cordata-tech/qedro/main/docs/images/documents.png)
 
 *Three of the four documents, as `qedro demo`'s lineage produces them: the Art. 30
@@ -50,9 +55,7 @@ asserts and one that stands on its own evidence.
 
 To see it read events that real emitters sent, [qedro-lab](https://github.com/cordata-tech/qedro-lab)
 runs Airflow, dbt and other emitters in Docker Compose and delivers every event to each
-place qedro reads from. One day of the lab's records is online in the console, the
-read-only web pages a data protection officer reviews the records in, at
-[cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/), with nothing to install.
+place qedro reads from. The console demo linked above shows one day of the lab's records.
 
 ## How it works
 
