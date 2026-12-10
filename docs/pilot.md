@@ -243,7 +243,7 @@ A data protection officer reviews the records in the console: a set of static we
 given to pilot partners as an archive, that reads a directory of qedro's output in the
 browser. [cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/) shows it with a day
 of qedro-lab's records for a fictitious company, so it can be seen before your own
-records exist. It needs no build and no server of its own. Unpack it, put the records
+records exist. The console needs no build and no server of its own. Unpack it, put the records
 directory beside it, write the index the pages read, and serve both:
 
 ```console
