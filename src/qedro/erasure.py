@@ -29,7 +29,7 @@ statement, printed on every run including one that earns the mark.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -121,6 +121,25 @@ ASSUMED_BECAUSE = {
 
 #: dbt materialisations that store no data of their own, so keep no versions of it.
 DBT_STORES_NOTHING = frozenset({"view", "ephemeral"})
+
+
+def _stores_nothing(facets: Mapping[str, Any]) -> bool:
+    """Whether a dataset's facets say it is a view, which stores no rows to keep.
+
+    dbt says so with its materialisation; anything else with the standard `datasetType`
+    facet, as warehouse-lineage does for a view in a warehouse's history (#76). A
+    `MATERIALIZED` view stores its rows, so it keeps versions as a table does.
+    """
+    model = facets.get("dbt_model")
+    config = model.get("config") if isinstance(model, dict) else None
+    if isinstance(config, dict) and config.get("materialized") in DBT_STORES_NOTHING:
+        return True
+    said = facets.get("datasetType")
+    return (
+        isinstance(said, dict)
+        and said.get("datasetType") == "VIEW"
+        and said.get("subType") != "MATERIALIZED"
+    )
 
 
 @dataclass(frozen=True)
@@ -819,7 +838,7 @@ def _format(events: Sequence[Event], key: str) -> tuple[str, bool]:
 
     A format an event states wins, whichever it is: a table an event calls Parquet is
     not assumed to be Delta. With none stated, a table in a catalog that has a default
-    takes it, unless dbt says it is a view, which stores nothing to keep versions of.
+    takes it, unless an event says it is a view, which stores nothing to keep versions of.
     """
     stated = False
     stores_nothing = False
@@ -833,10 +852,7 @@ def _format(events: Sequence[Event], key: str) -> tuple[str, bool]:
                 if isinstance(value, str) and value.lower() in HISTORY:
                     return value.lower(), False
                 stated = stated or (facet == "storage" and isinstance(value, str) and bool(value))
-            model = dataset.facets.get("dbt_model")
-            config = model.get("config") if isinstance(model, dict) else None
-            materialized = config.get("materialized") if isinstance(config, dict) else None
-            stores_nothing = stores_nothing or materialized in DBT_STORES_NOTHING
+            stores_nothing = stores_nothing or _stores_nothing(dataset.facets)
     default = next((f for prefix, f in DEFAULT_FORMAT.items() if key.startswith(prefix)), "")
     if stated or stores_nothing or not default:
         return "", False

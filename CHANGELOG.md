@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- **A view named by the standard `datasetType` facet keeps no erased rows** (#76). An
+  erasure already took a dbt view as storing nothing; a view any other producer marks
+  `VIEW` is now taken the same way, so the record no longer counts it as a Delta table
+  keeping the erased rows in earlier versions. A materialised view (`subType`
+  `MATERIALIZED`) stores rows and is still counted. warehouse-lineage marks every table
+  and view it converts from a Databricks SQL warehouse's history.
+
 ## 0.42.0 — 2026-12-08
 
 - **An Iceberg table's metadata gives the erasure's instant** (#91), as a Delta

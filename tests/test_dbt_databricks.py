@@ -195,6 +195,22 @@ class TestTheHistoryOfATableDbtBuilds:
         ]  # fmt: skip
         assert table("acme.v") not in dict(erased(found).scope.history)
 
+    def test_a_view_the_standard_facet_names_stores_nothing_to_keep(self):
+        # A view made outside dbt, such as one a warehouse's history names (#76), says
+        # so in the `datasetType` facet; a materialised view stores rows and keeps them.
+        def made(name, facet, run):
+            return write(name, reads=["raw.customers"], facets={"datasetType": facet},
+                         run=run, when="2026-12-01T19:23:00Z")  # fmt: skip
+
+        found = [
+            write("raw.customers"),
+            made("bi.v", {"datasetType": "VIEW"}, "r2"),
+            made("bi.mv", {"datasetType": "VIEW", "subType": "MATERIALIZED"}, "r3"),
+        ]
+        history = dict(erased(found).scope.history)
+        assert table("bi.v") not in history
+        assert history[table("bi.mv")] == "delta"
+
     def test_a_table_outside_unity_catalog_is_not_assumed_to(self):
         from qedro.events import parse_event
 
