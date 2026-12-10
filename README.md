@@ -10,7 +10,8 @@ emit, and saying plainly where that evidence ends.**
 
 Point qedro at your OpenLineage events. It writes your Art. 30 record of processing
 activities, a record of how far an erasure reached, the provenance of a published
-figure, and the history of every data check, as PDF, workbook, Markdown and JSON.
+figure, and the history of every data check, each as Markdown, JSON and a workbook,
+and all but the history of data checks as PDF.
 
 To see those records without installing anything, open
 [cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/): the console, the read-only
@@ -65,17 +66,20 @@ You do not need OpenLineage in place already. qedro reads
 [OpenLineage](https://openlineage.io) events, the open standard for what a pipeline
 ran, read and wrote, and there are several ways to get them:
 
-- **Pipelines that already emit them**: dbt, Airflow, Spark, Flink and Dagster do, once
-  their OpenLineage integration is switched on.
+- **Pipelines that already emit them**: dbt, Airflow, Spark and Flink do, once their
+  OpenLineage integration is switched on, and qedro is tested against real captures
+  from each. Dagster is a candidate that no capture covers yet
+  ([docs/compatibility.md](docs/compatibility.md)).
 - **Your own jobs**, which emit nothing today:
   [`art30-emit`](https://github.com/cordata-tech/art30-emit) wraps a job's command and
-  emits what it read and wrote, why it processes, and which code it ran, without
-  changing the job.
+  emits the datasets, purpose, legal basis and commit you give it, without changing
+  the job.
 - **Other systems**: an adapter turns their logs or metadata, such as a warehouse's
   query history, into the same events. Tell us which system you need, in an
   [issue](https://github.com/cordata-tech/qedro/issues).
 - **Processing with no pipeline at all**, such as a SaaS tool or a manual step: you
-  declare it in a file, and every document marks it as declared rather than evidenced.
+  declare it in a file, and the Art. 30 record lists it as declared rather than
+  evidenced and withholds the mark.
 
 The events can land as files in a directory or a bucket you own; qedro needs no server
 of its own, and reads without writing anything back. Each value in a document says
