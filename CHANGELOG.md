@@ -8,6 +8,11 @@ before `1.0`.
 
 ## Unreleased
 
+- Snowflake's own history, through warehouse-lineage's new `snowflake` converter, is
+  tested beside `dbt-ol`'s events for the same work: a worksheet's statements join the
+  tables the dbt models wrote, each model stays one activity, and an erasure's chain
+  runs through both, as on Databricks (#76). No change to qedro itself.
+
 ## 0.43.0 — 2026-12-10
 
 - **A view named by the standard `datasetType` facet keeps no erased rows** (#76). An
