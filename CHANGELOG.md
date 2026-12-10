@@ -8,6 +8,8 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.43.0 — 2026-12-10
+
 - **A view named by the standard `datasetType` facet keeps no erased rows** (#76). An
   erasure already took a dbt view as storing nothing; a view any other producer marks
   `VIEW` is now taken the same way, so the record no longer counts it as a Delta table
