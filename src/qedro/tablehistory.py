@@ -41,10 +41,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import supplied, words
 from .errors import ConfigError
+
+if TYPE_CHECKING:
+    from .tableretention import TableRetention
 
 #: A directory of exports holds `<catalog>.<schema>.<table>.history.json`; the other
 #: exports a user may keep beside them (`DESCRIBE DETAIL`, `SHOW TBLPROPERTIES`) are
@@ -100,8 +103,10 @@ class Examined:
     gone: str = ""
 
 
-def load(paths: Sequence[str]) -> tuple[TableHistory, ...]:
-    """Every table history *paths* name, a file each, or none when none is given."""
+def load(paths: Sequence[str]) -> tuple[TableHistory | TableRetention, ...]:
+    """Every table history *paths* name, a file each, or none when none is given: a
+    Delta table's `DESCRIBE HISTORY`, or an export of Snowflake's `TABLES` view, which
+    says how long each table it lists keeps its earlier data (`tableretention`, #88)."""
     return tuple(_read(f) for f in supplied.files(paths, SUFFIXES, what="table history"))
 
 
@@ -252,7 +257,21 @@ def _vacuums(versions: Sequence[Version], *, after: int) -> list[tuple[Version, 
     return out
 
 
-def _read(file: Path) -> TableHistory:
+def _read(file: Path) -> TableHistory | TableRetention:
+    from . import tableretention  # it imports `Examined` from here
+
+    try:
+        text = file.read_text(encoding="utf-8")
+        stripped = text.lstrip()
+        rows = (
+            json.loads(text)
+            if stripped.startswith("[")
+            else [json.loads(line) for line in text.splitlines() if line.strip()]
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"{file}: not a table history qedro can read ({exc})") from exc
+    if tableretention.recognises(rows):
+        return tableretention.read(file, rows)
     name = file.name
     for suffix in (*SUFFIXES, ".jsonl", ".json"):
         if name.endswith(suffix):
@@ -264,16 +283,6 @@ def _read(file: Path) -> TableHistory:
             "`<catalog>.<schema>.<table>.history.json`, or `<schema>.<table>.history.json` "
             "for a catalog that has no catalog level"
         )
-    try:
-        text = file.read_text(encoding="utf-8")
-        stripped = text.lstrip()
-        rows = (
-            json.loads(text)
-            if stripped.startswith("[")
-            else [json.loads(line) for line in text.splitlines() if line.strip()]
-        )
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ConfigError(f"{file}: not a table history qedro can read ({exc})") from exc
     versions = tuple(_version(file, row) for row in rows)
     if not versions:
         raise ConfigError(f"{file}: a table history with no versions")

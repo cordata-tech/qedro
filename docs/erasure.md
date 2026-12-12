@@ -86,8 +86,9 @@ whether it is transient, so qedro counts every table keyed `snowflake://…` as 
 earlier versions, as it counts a Unity Catalog table as Delta, unless an event names
 a format, such as a Snowflake-managed Iceberg table, or dbt says it is a `view`. The
 reason says so, and the JSON's `scope.history` names the format `snowflake`, marked
-`"assumed": true`. Nothing yet reads a table's retention to settle it, as
-`--table-metadata` and `--table-history` settle Iceberg and Delta.
+`"assumed": true`. An export of Snowflake's `TABLES` view, passed with
+`--table-history`, settles it (below), as `--table-metadata` and the same flag settle
+Iceberg and Delta.
 
 **An Iceberg table's own metadata settles it.** Its current `metadata.json`, which the
 catalog's own tools give, lists every snapshot the table still keeps and when each was
@@ -187,6 +188,68 @@ not count, since its row cannot say whether it was the erasure or the day's load
 without `--since` the history is not asked, since on a table pruned on a schedule the
 latest `DELETE` is as likely the schedule. In the JSON, `tombstone.provenance` is
 `history` and `tombstone.history` names the file, the version and the rows removed.
+
+**A Snowflake table's retention settles it** (#88), from an export of Snowflake's own
+`TABLES` view passed with `--table-history`, beside or instead of Delta histories. A
+table's data from before it was overwritten stays readable through Time Travel for the
+table's retention period, which `INFORMATION_SCHEMA.TABLES` gives as `RETENTION_TIME` in
+days, beside `IS_TRANSIENT`. Two things the view does not give have to be added to it,
+so run, in one session:
+
+```sql
+SHOW STREAMS IN ACCOUNT;
+WITH s AS (
+  SELECT SPLIT_PART("table_name", '.', -1) AS table_name, COUNT(*) AS streams
+  FROM TABLE(RESULT_SCAN(LAST_QUERY_ID())) GROUP BY 1)
+SELECT CURRENT_TIMESTAMP() AS EXPORTED_AT, t.*, COALESCE(s.streams, 0) AS STREAMS
+FROM <database>.INFORMATION_SCHEMA.TABLES t
+LEFT JOIN s ON s.table_name = t.TABLE_NAME;
+```
+
+and save the result as a JSON array or one row per line, in a file whose name ends in
+`.history.json` if it goes in a directory with other exports. One file covers every
+table it lists; `SNOWFLAKE.ACCOUNT_USAGE.TABLES` works in place of the database's own
+view, and also lists the versions dbt's `CREATE OR REPLACE` dropped. qedro recognises
+the export by its columns and matches each row to the dataset whose key ends in
+`DATABASE.SCHEMA.TABLE`, in any case (#85). A row with no `RETENTION_TIME` is a view,
+which stores nothing, and is passed over.
+
+`EXPORTED_AT` and `STREAMS` are required, and an export without them is refused, naming
+the query. `EXPORTED_AT` is the moment the record judges against: nothing else in the
+export says when it was taken, and qedro never uses its own clock, so the same files
+give the same record tomorrow. `STREAMS` is there because a stream nobody has read yet
+keeps its table's data past a retention under 14 days, up to the table's
+`MAX_DATA_EXTENSION_TIME_IN_DAYS`, 14 days unless set otherwise; a stream created on the
+probe's account on a table with a retention of one day was stale only after 14. The
+query counts every stream whose table has the same last name, in any schema or
+database, because how `SHOW STREAMS` writes a quoted name has not been seen; a second
+table of the same name can only make the record withhold longer.
+
+For each Snowflake table the erasure reached, the record takes the moment its data from
+before was overwritten, the end of the first completed write to it at or after the
+erasure (for the erased table, the `DELETE` that
+[warehouse-lineage](https://github.com/cordata-tech/warehouse-lineage) or an emitter
+reports; for a descendant, its first rebuild since), and adds the retention:
+
+- if `EXPORTED_AT` is before that, Time Travel still reads the earlier data, and the
+  record withholds the mark, saying until when;
+- after it, a transient table keeps nothing, unless a stream names it and the retention
+  is under 14 days, in which case the record withholds and says the export cannot tell
+  whether the stream was read;
+- a permanent table's data then stays seven days in Fail-safe, which Snowflake Support
+  can recover and nobody can query. The record counts it as kept and withholds until
+  those seven days have passed as well, decided on #88 because the data can still be
+  brought back.
+
+When no write to the table at or after the erasure appears in the events, nothing shows
+its data was overwritten, and the record withholds. The retention the export gives is
+the one the record uses: Snowflake moves data out of Time Travel when the period is
+shortened and keeps it longer when it is lengthened, so a change after the export can
+end it sooner than the record says, or keep it as long, and the record names the export
+and its `EXPORTED_AT` so a reader can see which moment it describes. Dropping the
+table's database does not end it either: the probe's account listed the dropped database
+in `SHOW DATABASES HISTORY` with its retention of a day, and Snowflake's documentation
+says `UNDROP` restores a dropped database with its tables until that has passed.
 
 Hudi keeps its history differently, and stays withheld until something reads it.
 

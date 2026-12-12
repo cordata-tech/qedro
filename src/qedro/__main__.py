@@ -1123,8 +1123,10 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         help="a Delta table's DESCRIBE HISTORY, exported as JSON and named "
-        "<catalog>.<schema>.<table>.history.json, or a directory of them; may be repeated. "
-        "Says whether the files a Delta table used before the erasure are gone",
+        "<catalog>.<schema>.<table>.history.json, or an export of Snowflake's TABLES view "
+        "with EXPORTED_AT and STREAMS added by the query in docs/erasure.md, or a "
+        "directory of them; may be repeated. "
+        "Says whether what a table held before the erasure is gone",
     )
     erasure_cmd.add_argument(
         "--signoff",

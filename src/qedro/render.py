@@ -1488,8 +1488,9 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             ],
             "table_metadata_unmatched": list(record.scope.metadata_unmatched),
             # Each Delta table checked against the history export a user handed qedro
-            # (#81): `held` says why the files from before may still be there, null when
-            # the history shows them removed, and `gone` by which versions.
+            # (#81), and each Snowflake table against an export of its `TABLES` view
+            # (#88): `held` says why the data from before may still be there, null when
+            # it is not, and `gone` by which versions or when its retention ended.
             "table_history": [
                 {
                     "dataset": c.dataset,
@@ -1500,7 +1501,7 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
                     "held": c.held or None,
                     "gone": c.gone or None,
                 }
-                for c in record.scope.delta_checked
+                for c in (*record.scope.delta_checked, *record.scope.retention_checked)
             ],
             "table_history_unmatched": list(record.scope.history_unmatched),
             # Exports whose name ends more than one Delta dataset's key, used for none (#89).

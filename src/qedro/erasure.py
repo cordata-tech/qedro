@@ -36,7 +36,7 @@ from typing import Any
 
 from . import scope as scope_module
 from . import stack as stack_module
-from . import tablehistory, tablemetadata, words
+from . import tablehistory, tablemetadata, tableretention, words
 from .config import Config, Controller
 from .events import Event
 from .mark import Completeness
@@ -45,6 +45,7 @@ from .signoff import Standing
 from .sources import ReadReport, read_facts, utc
 from .tablehistory import TableHistory
 from .tablemetadata import TableMetadata
+from .tableretention import TableRetention
 from .words import count, plural
 
 #: How far downstream to walk before stopping and saying so. The same default as
@@ -367,6 +368,23 @@ class DeltaCheck:
 
 
 @dataclass(frozen=True)
+class RetentionCheck:
+    """What a Snowflake export says of the data a table held before the erasure (#88)."""
+
+    dataset: str
+    file: str
+    #: When Snowflake answered the export, `EXPORTED_AT`.
+    updated: datetime
+    #: What the data is measured against, as for `HistoryCheck`.
+    boundary: datetime
+    boundary_from: str
+    #: Why that data may still be readable, or "" when its retention has passed and
+    #: nothing keeps it; and until when, said either way.
+    held: str = ""
+    gone: str = ""
+
+
+@dataclass(frozen=True)
 class Scope(scope_module.Scope):
     """What the erasure run looked at, and what it could never have looked at."""
 
@@ -393,6 +411,9 @@ class Scope(scope_module.Scope):
     #: Delta tables checked against their history export, and the exports given that
     #: name a table no dataset in the events is (#81).
     delta_checked: tuple[DeltaCheck, ...] = ()
+    #: Snowflake tables checked against an export of the `TABLES` view (#88); an export
+    #: that lists no table a dataset in the events is counts as unmatched with the rest.
+    retention_checked: tuple[RetentionCheck, ...] = ()
     history_unmatched: tuple[str, ...] = ()
     #: Exports whose name ends the key of more than one Delta dataset, so none is
     #: chosen (#89).
@@ -466,6 +487,8 @@ class Scope(scope_module.Scope):
             out.append(("table metadata", _check_text(check)))
         for delta in self.delta_checked:
             out.append(("table history", _delta_text(delta)))
+        for retention in self.retention_checked:
+            out.append(("table history", _retention_text(retention)))
         if self.history_unmatched:
             n = len(self.history_unmatched)
             out.append(
@@ -684,14 +707,17 @@ def build(
     until: datetime | None = None,
     depth: int = DEPTH,
     tables: Sequence[TableMetadata] = (),
-    histories: Sequence[TableHistory] = (),
+    histories: Sequence[TableHistory | TableRetention] = (),
 ) -> Record:
     """Walk forwards from *dataset* through everything derived from it.
 
     *tables* is Iceberg table metadata a user handed qedro (#75), which says whether
     a table that keeps history still keeps a snapshot from before the erasure;
-    *histories* is the same for Delta, a table's `DESCRIBE HISTORY` export (#81).
+    *histories* is the same for Delta, a table's `DESCRIBE HISTORY` export (#81), and
+    for Snowflake an export of its `TABLES` view, which gives each table's retention (#88).
     """
+    retentions = [h for h in histories if isinstance(h, TableRetention)]
+    histories = [h for h in histories if isinstance(h, TableHistory)]
     events = list(events)
     tombstone = find_tombstone(events, dataset, since=since)
     locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
@@ -773,11 +799,13 @@ def build(
     ]
     checked: list[HistoryCheck] = []
     delta_checked: list[DeltaCheck] = []
+    retention_checked: list[RetentionCheck] = []
     unchecked: list[tuple[str, str]] = []
     for key, fmt in kept:
         table = tablemetadata.located(tables, locations.get(key, "")) if fmt == "iceberg" else None
         logged = tablehistory.named(histories, key, delta_keys) if fmt == "delta" else None
-        if tombstone.at is None or (table is None and logged is None):
+        exported = tableretention.located(retentions, key) if fmt == "snowflake" else None
+        if tombstone.at is None or (table is None and logged is None and exported is None):
             unchecked.append((key, fmt))
             continue
         at, what = _boundary(events, key, tombstone, erased=key == dataset)
@@ -791,7 +819,22 @@ def build(
                     boundary_from=what, held=examined.held, gone=examined.gone,
                 )
             )  # fmt: skip
+        elif exported is not None:
+            export, row = exported
+            examined = tableretention.examine(export, row, _overwritten(events, key, at))
+            retention_checked.append(
+                RetentionCheck(
+                    dataset=key, file=export.file, updated=export.updated, boundary=at,
+                    boundary_from=what, held=examined.held, gone=examined.gone,
+                )
+            )  # fmt: skip
     named = {h.file for key in delta_keys if (h := tablehistory.named(histories, key, delta_keys))}
+    named |= {
+        match[0].file
+        for key in locations
+        if _history(events, key) == "snowflake"
+        and (match := tableretention.located(retentions, key))
+    }
     ambiguous = tablehistory.ambiguous(histories, delta_keys)
     stored = {location.rstrip("/") for location in locations.values()}
     scope = replace(
@@ -802,8 +845,11 @@ def build(
         history_checked=tuple(checked),
         metadata_unmatched=tuple(t.file for t in tables if t.location.rstrip("/") not in stored),
         delta_checked=tuple(delta_checked),
+        retention_checked=tuple(retention_checked),
         history_unmatched=tuple(
-            h.file for h in histories if h.file not in named and h.file not in ambiguous
+            h.file
+            for h in (*histories, *retentions)
+            if h.file not in named and h.file not in ambiguous
         ),
         history_ambiguous=ambiguous,
     )
@@ -975,6 +1021,32 @@ def _delta_text(check: DeltaCheck) -> str:
     if check.held:
         return f"{said}: {before}, may still be there: {check.held}"
     return f"{said}: {before}, are gone: {check.gone}"
+
+
+def _retention_text(check: RetentionCheck) -> str:
+    """One Snowflake table checked against an export, for the scope line and the reason."""
+    said = f"{words.code(check.file)}, as of {check.updated.isoformat()}"
+    before = f"what {words.code(check.dataset)} held before {check.boundary_from}, "
+    before += check.boundary.isoformat()
+    if check.held:
+        return f"{said}: {before}, may still be readable: {check.held}"
+    return f"{said}: {before}, is no longer kept: {check.gone}"
+
+
+def _overwritten(events: Sequence[Event], key: str, at: datetime) -> datetime | None:
+    """When *key* was first written at or after *at*: the end of the first completed run
+    that wrote it, which is when what it held before became an earlier version (#88)."""
+    return min(
+        (
+            utc(e.event_time)
+            for e in events
+            if e.event_type == "COMPLETE"
+            and e.event_time is not None
+            and utc(e.event_time) >= at
+            and any(o.key == key for o in e.outputs)
+        ),
+        default=None,
+    )
 
 
 def _history_text(kept: Sequence[tuple[str, str]]) -> str:
@@ -1211,6 +1283,12 @@ def _completeness(
         if delta.held:
             completeness = completeness.degraded(
                 f"{_delta_text(delta)} — the erased rows may be in them until they are removed"
+            )
+
+    for retention in scope.retention_checked:
+        if retention.held:
+            completeness = completeness.degraded(
+                f"{_retention_text(retention)} — the erased rows may be in it until then"
             )
 
     for check in scope.history_checked:

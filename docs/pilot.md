@@ -306,7 +306,12 @@ and each output names them rather than filling them in:
   no event says which, so qedro counts every Snowflake table as keeping them and
   withholds the mark (#87). Once the retention period has passed since the erasure,
   the rows are out of Time Travel; a permanent table's stay seven more days in
-  Fail-safe, which only Snowflake Support can recover.
+  Fail-safe, which only Snowflake Support can recover. In the release after 0.43.0,
+  an export of Snowflake's `TABLES` view with `EXPORTED_AT` and `STREAMS` added, passed
+  with `--table-history`, settles it from each table's own retention: the record says
+  until when the erased rows stay readable, and stops withholding for a table once that
+  and, for a permanent table, Fail-safe's seven days have passed (#88). The query is in
+  [erasure.md](erasure.md).
 
 ## Telling us how it went
 
