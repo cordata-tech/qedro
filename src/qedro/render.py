@@ -1509,9 +1509,12 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             # (#81), and each Snowflake table against an export of its `TABLES` view
             # (#88): `held` says why the data from before may still be there, null when
             # it is not, and `gone` by which versions or when its retention ended.
+            # `format` says which of the two the entry is, so a reader labels it from
+            # the record rather than from its file's shape.
             "table_history": [
                 {
                     "dataset": c.dataset,
+                    "format": fmt,
                     "file": c.file,
                     "updated": _when(c.updated),
                     "boundary": _when(c.boundary),
@@ -1519,7 +1522,11 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
                     "held": c.held or None,
                     "gone": c.gone or None,
                 }
-                for c in (*record.scope.delta_checked, *record.scope.retention_checked)
+                for fmt, checks in (
+                    ("delta", record.scope.delta_checked),
+                    ("snowflake", record.scope.retention_checked),
+                )
+                for c in checks
             ],
             "table_history_unmatched": list(record.scope.history_unmatched),
             # Exports whose name ends more than one Delta dataset's key, used for none (#89).

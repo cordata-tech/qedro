@@ -224,5 +224,7 @@ class TestAnErasureRecord:
         document = json.loads(render.FORMATS["json"](record))
         [entry] = document["scope"]["table_history"]
         assert entry["dataset"] == key("acme.crm_customers") and entry["held"]
+        # So a reader labels it a Snowflake check from the record, not as a Delta history.
+        assert entry["format"] == "snowflake"
         for fmt in ("markdown", "text"):
             assert "may still be readable" in render.FORMATS[fmt](record)

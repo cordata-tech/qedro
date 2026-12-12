@@ -292,6 +292,7 @@ class TestTheErasureRecord:
         )
         [check] = document["scope"]["table_history"]
         assert check["dataset"] == "unity-catalog/workspace.delta_probe.customers_nodv"
+        assert check["format"] == "delta"
         assert check["held"] is None and "`VACUUM START`" in check["gone"]
 
     @pytest.mark.parametrize("fmt", ["text", "markdown", "json", "pdf", "xlsx"])

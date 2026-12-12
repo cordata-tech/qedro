@@ -30,7 +30,9 @@ before `1.0`.
   Travel, and stops withholding the mark for a table once that has passed, unless a
   stream names it, and for a permanent table once Fail-safe's seven days have passed
   too. The JSON lists each table checked under `scope.table_history`, with the fields
-  a Delta table has there. An export without `EXPORTED_AT` or `STREAMS` is refused.
+  a Delta table has there and a new `format`, `delta` or `snowflake` on every entry, so
+  a reader can tell the two apart from the record. An export without `EXPORTED_AT` or
+  `STREAMS` is refused.
 - Snowflake's own history, through warehouse-lineage's new `snowflake` converter, is
   tested beside `dbt-ol`'s events for the same work: a worksheet's statements join the
   tables the dbt models wrote, each model stays one activity, and an erasure's chain
