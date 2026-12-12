@@ -1291,6 +1291,10 @@ def _reached_text(descendant) -> str:
         return f"written {_when(descendant.written)} — {runs} since the tombstone"
     if descendant.how == "appended":
         return f"only appended to — {runs} since the tombstone"
+    if descendant.reached_through:
+        return (
+            f"a view, storing no rows — reached through {words.codes(descendant.reached_through)}"
+        )
     if descendant.incomplete:
         n = descendant.incomplete
         return (
@@ -1460,6 +1464,10 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
                 # read, from the input's `version` facet; `null` where none is said.
                 "history": d.history or None,
                 "read_version": d.read_version or None,
+                # A view nothing rewrote, reached because everything it reads that
+                # descends from the erased dataset is (#93); `null` for anything else.
+                # Beside what a sign-off covers, which `reached` already is.
+                "reached_through": list(d.reached_through) or None,
             }
             for d in record.descendants
         ],
@@ -1520,6 +1528,7 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             "written": record.scope.written,
             "appended": record.scope.appended,
             "not_written": record.scope.not_written,
+            "through_view": record.scope.through_view,
             "incomplete": record.scope.incomplete,
             "truncated": record.scope.truncated,
             "depth_limit": record.scope.depth_limit,

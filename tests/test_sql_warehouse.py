@@ -105,6 +105,11 @@ class TestAnErasureAcrossBothProducers:
         assert tombstone.at == datetime(2026, 12, 9, 18, 12, 1, 175000, tzinfo=UTC)
         assert tombstone.job == f"{HOST}/qedro#76 erasure"
         assert tombstone.producer.startswith("https://github.com/cordata-tech/warehouse-lineage/")
+        # #93: the view over the table is reached through it, though nothing rewrote it.
+        [view] = record.descendants
+        assert view.dataset == table("bi.top_customers")
+        assert (view.how, view.reached_through) == ("", (table("bi.revenue_by_customer"),))
+        assert not any("not been written" in r for r in record.completeness.reasons)
 
     def test_the_view_keeps_no_earlier_versions_and_the_tables_do(self):
         history = dict(self.erased().scope.history)

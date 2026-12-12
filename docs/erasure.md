@@ -54,6 +54,23 @@ and then the descendant is counted as **written**, with a line saying how it was
 written was not reported. dbt does not report `--full-refresh`, so a full refresh of an
 incremental model reads as an append, which errs toward withholding.
 
+**A view nothing rewrote is reached through what it reads** (#93). A view stores no rows
+of its own, so once the datasets under it no longer hold the erased rows, neither does
+the view, and no job has to rewrite it. qedro knows a view from dbt's `view`
+materialisation or from the standard `datasetType` facet saying `VIEW`, as warehouse-lineage
+sends for a view in a warehouse's history, and reads what it is defined over from the
+inputs of the runs that created it. Such a view is **reached** when every one of those
+inputs that is the erased dataset or descends from it is reached, rewritten or itself a
+view reached the same way, so a view over a view waits for the chain under it, and a
+view joining a rebuilt table to one nothing has rewritten stays **not written** and
+withholds the mark. An input that does not descend from the erased dataset counts
+neither way. A materialised view, `VIEW` with `subType` `MATERIALIZED`, stores its rows
+and still needs a rewrite. The descendant's state says `a view, storing no rows — reached
+through <dataset>` instead of a write time, the scope statement counts such views apart
+from what was rewritten and gives each a `view` line naming what it was reached through,
+and the JSON gives `how: null`, `reached: true` and `reached_through`, with the count in
+`scope.through_view`.
+
 **A table that keeps its history still holds what was erased from it.** Iceberg, Delta
 and Hudi tables keep earlier versions readable, through time travel, until they are
 expired or vacuumed. A delete or a rewrite changes the current version; the rows stay in

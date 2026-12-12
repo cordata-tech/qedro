@@ -329,6 +329,11 @@ class Descendant:
     #: The version of its parent the latest run since the tombstone read, from the
     #: standard `version` facet on that input, when the events give one (#75).
     read_version: str = ""
+    #: For a view nothing wrote since the tombstone: what it reads that is the erased
+    #: dataset or descends from it, once every one of them is reached (#93). A view
+    #: stores no rows, so it no longer shows the erased ones when none of those holds
+    #: them. Empty for anything else.
+    reached_through: tuple[str, ...] = ()
 
     @property
     def how(self) -> str:
@@ -353,9 +358,16 @@ class Descendant:
 
         A rebuild, or a write that did not say how — as before #35, under wording
         that no longer claims the contents were replaced. Not an append: what
-        the dataset held before the erasure is still in it.
+        the dataset held before the erasure is still in it. And a view reached
+        through what it reads (#93), which stores nothing to rewrite.
         """
-        return self.how in ("rebuilt", "written")
+        return self.how in ("rebuilt", "written") or bool(self.reached_through)
+
+    @property
+    def unwritten(self) -> bool:
+        """Nothing wrote it since the tombstone, and it is not a view reached through
+        what it reads: the descendant the record names as not reached."""
+        return self.how == "" and not self.reached_through
 
 
 @dataclass(frozen=True)
@@ -420,6 +432,10 @@ class Scope(scope_module.Scope):
     written: int = 0
     appended: int = 0
     not_written: int = 0
+    #: Views nothing wrote since the tombstone that are reached through what they
+    #: read (#93), counted apart from those rewritten, and each with what it reads.
+    through_view: int = 0
+    views_reached: tuple[tuple[str, tuple[str, ...]], ...] = ()
     incomplete: int = 0
     truncated: int = 0
     depth_limit: int = DEPTH
@@ -480,16 +496,19 @@ class Scope(scope_module.Scope):
                     ),
                 )
             )
+        views = self.through_view
         parts = [
             f"{n} {label}"
             for n, label in (
                 (self.rebuilt, "rebuilt"),
                 (self.written, "written without saying how"),
                 (self.appended, "only appended to"),
+                (views, (f"{plural(views, 'view', 'views')} reached through what "
+                         f"{plural(views, 'it reads', 'they read')}")),
                 (self.not_written, "not written"),
             )
             if n
-        ]
+        ]  # fmt: skip
         reached = f"of {count(self.descendants, 'descendant')}: {', '.join(parts)}"
         out.append(("propagation", f"{reached} since the tombstone" if parts else reached))
         unresolved = []
@@ -502,6 +521,17 @@ class Scope(scope_module.Scope):
             unresolved.append(f"{self.truncated} stopped at the depth limit of {self.depth_limit}")
         if unresolved:
             out.append(("unresolved", "; ".join(unresolved)))
+        for view, sources in self.views_reached:
+            out.append(
+                (
+                    "view",
+                    (
+                        f"{words.code(view)} stores no rows, and is reached because "
+                        f"{words.codes(sources)} {plural(len(sources), 'is', 'are')}: nothing "
+                        "rewrote it since the tombstone, and nothing had to"
+                    ),
+                )
+            )
         if self.history:
             out.append(
                 (
@@ -835,6 +865,7 @@ def build(
             key=lambda d: (d.depth, d.dataset),
         )
     )
+    descendants = _reach_views(descendants, events, dataset, tombstone)
     history = _history(events, dataset)
     scope = _scope(
         descendants,
@@ -920,6 +951,62 @@ def build(
         stored_in=(where := stack_module.where(events, dataset, labels)),
         stored_in_kind=kinds.get(where, ""),
     )
+
+
+def _is_view(events: Sequence[Event], key: str) -> bool:
+    """Whether any event says *key* is a view, which stores no rows (`_stores_nothing`)."""
+    return any(
+        _stores_nothing(d.facets) for e in events for d in (*e.inputs, *e.outputs) if d.key == key
+    )
+
+
+def _view_sources(events: Sequence[Event], key: str, among: set[str]) -> tuple[str, ...]:
+    """What the view *key* reads among *among*: the inputs of the completed runs that
+    wrote it, which is how its definition names the datasets under it."""
+    return tuple(
+        sorted(
+            {
+                source.key
+                for e in events
+                if e.event_type == "COMPLETE" and any(o.key == key for o in e.outputs)
+                for source in e.inputs
+                if source.key in among and source.key != key
+            }
+        )
+    )
+
+
+def _reach_views(
+    descendants: tuple[Descendant, ...], events: Sequence[Event], erased: str, tombstone: Tombstone
+) -> tuple[Descendant, ...]:
+    """Mark each view nothing wrote since the tombstone as reached when everything it
+    reads that is the erased dataset or descends from it is reached (#93).
+
+    A view stores no rows, so once none of those holds the erased rows, neither does
+    the view; a view over a view is reached when the chain under it is, which is why
+    this repeats until nothing changes. A materialised view stores its rows, so
+    `_stores_nothing` does not call it a view, and it needs a rewrite like a table.
+    """
+    if tombstone.at is None:
+        return descendants
+    by_key = {d.dataset: d for d in descendants}
+    among = {erased, *by_key}
+    views = {
+        d.dataset: sources
+        for d in descendants
+        if d.how == "" and _is_view(events, d.dataset)
+        and (sources := _view_sources(events, d.dataset, among))
+    }  # fmt: skip
+    changed = True
+    while changed:
+        changed = False
+        for key, sources in views.items():
+            if by_key[key].reached_through:
+                continue
+            if all(s == erased or by_key[s].reached for s in sources):
+                by_key[key] = replace(by_key[key], reached_through=sources)
+                changed = True
+    return tuple(by_key[d.dataset] for d in descendants)
 
 
 def _history(events: Sequence[Event], key: str) -> str:
@@ -1248,7 +1335,11 @@ def _scope(
         rebuilt=sum(1 for d in descendants if d.how == "rebuilt"),
         written=sum(1 for d in descendants if d.how == "written"),
         appended=sum(1 for d in descendants if d.how == "appended"),
-        not_written=sum(1 for d in descendants if d.how == ""),
+        not_written=sum(1 for d in descendants if d.unwritten),
+        through_view=sum(1 for d in descendants if d.reached_through),
+        views_reached=tuple(
+            (d.dataset, d.reached_through) for d in descendants if d.reached_through
+        ),
         incomplete=sum(1 for d in descendants if d.incomplete),
         truncated=sum(1 for d in descendants if d.truncated),
         depth_limit=depth,
@@ -1305,7 +1396,7 @@ def _completeness(
         )
 
     total = len(descendants)
-    unwritten = [d for d in descendants if d.how == ""]
+    unwritten = [d for d in descendants if d.unwritten]
     if unwritten:
         n = len(unwritten)
         completeness = completeness.degraded(

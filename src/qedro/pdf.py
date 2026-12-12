@@ -280,6 +280,8 @@ STATE_LABEL = {
 
 
 def _state(descendant: Any) -> str:
+    if descendant.reached_through:
+        return "a view, reached through what it reads"
     if descendant.how == "" and descendant.incomplete:
         return "not known — a run never finished"
     return STATE_LABEL[descendant.how]

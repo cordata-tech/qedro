@@ -517,6 +517,9 @@ def _erasure_state(descendant: Any) -> str:
         return "written since the erasure, not saying whether the contents were replaced"
     if descendant.how == "appended":
         return "only appended to since the erasure — what it held before is still there"
+    if descendant.reached_through:
+        reads = ", ".join(descendant.reached_through)
+        return f"a view, storing no rows — reached through {reads}"
     if descendant.incomplete:
         return "not known — a run started after the erasure and never finished"
     return "not written since the erasure"

@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+- `qedro erasure` counts a view that nothing rewrote since the erasure as reached when
+  every dataset it reads that descends from the erased one is reached (#93): a view
+  stores no rows, so it no longer shows the erased ones once those are rewritten. A view
+  is one dbt materialises as `view` or the standard `datasetType` facet calls `VIEW`; a
+  materialised view still needs a rewrite. The state says what the view was reached
+  through, the scope gives it a `view` line, and the JSON adds `reached_through` and
+  `scope.through_view`. A record over such a view now reports it as reached where it
+  reported it as not written, so a sign-off on that record reopens.
 - `qedro erasure --since` takes the erasure's instant from a `DELETE` in the lineage: the
   first completed run at or after it that wrote the erased dataset and reports the
   standard `jobType` facet as `DELETE`, as warehouse-lineage writes for each `DELETE` a

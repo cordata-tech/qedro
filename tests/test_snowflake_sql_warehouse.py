@@ -112,6 +112,11 @@ class TestAnErasureAcrossBothProducers:
         assert (tombstone.state, tombstone.evidenced) == ("DELETE", True)
         assert tombstone.at == datetime(2026, 12, 12, 10, 23, 6, 741000, tzinfo=UTC)
         assert tombstone.job == f"{NAMESPACE}/qedro#76 erasure"
+        # #93, as on Databricks: the view over the table is reached through it.
+        [view] = record.descendants
+        assert view.dataset == table("bi.top_customers")
+        assert (view.how, view.reached_through) == ("", (table("bi.revenue_by_customer"),))
+        assert not any("not been written" in r for r in record.completeness.reasons)
 
     def test_the_view_keeps_no_earlier_versions_and_the_table_keeps_them_in_time_travel(self):
         history = dict(self.erased().scope.history)

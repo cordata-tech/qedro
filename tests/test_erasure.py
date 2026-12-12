@@ -394,6 +394,120 @@ class TestADeleteRunAsTheErasure:
             assert "the `DELETE` run of" in as_text(renderer(out)).replace("'", "`"), fmt
 
 
+VIEW = {"datasetType": {"datasetType": "VIEW"}}
+MATERIALIZED_VIEW = {"datasetType": {"datasetType": "VIEW", "subType": "MATERIALIZED"}}
+DBT_VIEW = {"dbt_model": {"config": {"materialized": "view"}}}
+
+
+def run(name, *, reads=(), writes=(), day=1, facets=None):
+    """A completed run with *facets* on its outputs only, as a view's creation has them."""
+
+    def named(key, f=None):
+        namespace, _, table = key.partition("/")
+        return {"namespace": namespace, "name": table, "facets": f or {}}
+
+    parsed = parse_event({
+        "eventType": "COMPLETE", "eventTime": at(day).isoformat(),
+        "run": {"runId": f"{name}-{day}"}, "job": {"namespace": "acme", "name": name},
+        "inputs": [named(r) for r in reads], "outputs": [named(w, facets) for w in writes],
+    })  # fmt: skip
+    assert parsed is not None
+    return parsed
+
+
+class TestAViewReachedThroughWhatItReads:
+    """#93: a view stores no rows, so once what it reads no longer holds the erased
+    rows, neither does the view, and nothing has to rewrite it."""
+
+    TABLE = "wh/bi.revenue"
+    VIEWED = "wh/bi.top"
+
+    def base(self, view_facets=VIEW, table_day=10):
+        # The table built from the erased dataset, the view over it made before the
+        # erasure, and the table rebuilt after it on *table_day*.
+        return [
+            run("build", reads=[ERASED], writes=[self.TABLE], day=1),
+            run("view", reads=[self.TABLE], writes=[self.VIEWED], day=2, facets=view_facets),
+            run("build", reads=[ERASED], writes=[self.TABLE], day=table_day),
+        ]
+
+    def view(self, out, key=None):
+        [found] = [d for d in out.descendants if d.dataset == (key or self.VIEWED)]
+        return found
+
+    def test_a_view_over_a_rebuilt_table_is_reached_through_it(self):
+        out = record(self.base(), since=at(5))
+        view = self.view(out)
+        assert view.how == "" and view.reached
+        assert view.reached_through == (self.TABLE,)
+        assert out.complete is False  # since is typed; reach is what changed
+        assert not any("not been written" in r for r in out.completeness.reasons)
+
+    def test_a_view_over_a_table_not_rebuilt_is_not_reached(self):
+        out = record(self.base(table_day=3), since=at(5))
+        assert not self.view(out).reached
+        assert out.scope.not_written == 2
+
+    def test_a_dbt_view_is_reached_the_same_way(self):
+        assert self.view(record(self.base(view_facets=DBT_VIEW), since=at(5))).reached
+
+    def test_a_materialised_view_stores_rows_and_needs_a_rewrite(self):
+        assert not self.view(record(self.base(view_facets=MATERIALIZED_VIEW), since=at(5))).reached
+
+    def test_a_view_on_the_erased_dataset_itself_is_reached(self):
+        events = [run("view", reads=[ERASED], writes=[self.VIEWED], day=2, facets=VIEW)]
+        assert self.view(record(events, since=at(5))).reached_through == (ERASED,)
+
+    def test_a_view_over_a_view_is_reached_when_the_chain_under_it_is(self):
+        top = "wh/bi.top_of_top"
+        events = [*self.base(), run("view2", reads=[self.VIEWED], writes=[top], day=3, facets=VIEW)]
+        out = record(events, since=at(5))
+        assert self.view(out, top).reached_through == (self.VIEWED,)
+        stale = [*self.base(table_day=3),
+                 run("view2", reads=[self.VIEWED], writes=[top], day=3, facets=VIEW)]  # fmt: skip
+        assert not self.view(record(stale, since=at(5)), top).reached
+
+    def test_a_view_over_several_needs_every_one_that_descends_from_the_erasure(self):
+        other = "wh/bi.costs"
+        joined = "wh/bi.margin"
+        events = [
+            *self.base(),
+            run("costs", reads=[ERASED], writes=[other], day=1),
+            run("margin", reads=[self.TABLE, other, "wh/ref.fx_rates"], writes=[joined],
+                day=2, facets=VIEW),
+        ]  # fmt: skip
+        out = record(events, since=at(5))
+        # bi.costs was never rebuilt after the erasure, so the view still shows its rows;
+        # fx_rates does not descend from the erasure and does not count either way.
+        assert not self.view(out, joined).reached
+        rebuilt = [*events, run("costs", reads=[ERASED], writes=[other], day=11)]
+        assert self.view(record(rebuilt, since=at(5)), joined).reached_through == (
+            other, self.TABLE,
+        )  # fmt: skip
+
+    def test_the_scope_names_each_view_and_what_it_was_reached_through(self):
+        import json
+
+        from qedro import render
+
+        out = record(self.base(), since=at(5))
+        lines = dict(out.scope.lines())
+        assert "1 view reached through what it reads" in lines["propagation"]
+        assert (
+            "`wh/bi.top` stores no rows, and is reached because `wh/bi.revenue` is"
+            in (lines["view"])
+        )
+        document = json.loads(render.FORMATS["json"](out))
+        [entry] = [d for d in document["descendants"] if d["dataset"] == self.VIEWED]
+        assert (entry["how"], entry["reached"], entry["reached_through"]) == (
+            None, True, [self.TABLE],
+        )  # fmt: skip
+        assert document["scope"]["through_view"] == 1
+        for fmt, renderer in render.FORMATS.items():
+            if fmt != "json":
+                assert "reached through" in as_text(renderer(out)), fmt
+
+
 class TestTheWalk:
     def test_a_direct_consumer_is_a_descendant(self):
         out = record(chain(), since=at(5))
