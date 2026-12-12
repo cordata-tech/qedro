@@ -59,12 +59,20 @@ DEPTH = 5
 #: mistaking one for the other would report a proof that never happened.
 ERASURES = frozenset({"DROP", "TRUNCATE", "OVERWRITE"})
 
-#: The two that remove everything. An `OVERWRITE` replaces the contents, and
-#: Spark reports one on every overwriting write, so it says the table was
-#: rewritten rather than that anything was erased. It can still anchor the
-#: tombstone, but a drop or truncate is preferred over it, and several of them
-#: with nothing to choose between withhold the mark. See cordata-tech/qedro#29.
-REMOVALS = frozenset({"DROP", "TRUNCATE"})
+#: A run's `jobType` when it ran a `DELETE` statement, as warehouse-lineage writes it
+#: from a warehouse's own history (#36). Not one of the values OpenLineage's `jobType`
+#: facet lists, which are kinds of job; read only with `--since`, because on a table
+#: pruned on a schedule the latest `DELETE` is as likely the schedule, as for a Delta
+#: history's (#82).
+DELETE = "DELETE"
+
+#: What removes data: a drop or truncate removes everything, and a `DELETE` run the
+#: rows it matched. An `OVERWRITE` replaces the contents, and Spark reports one on
+#: every overwriting write, so it says the table was rewritten rather than that
+#: anything was erased. It can still anchor the tombstone, but a removal is preferred
+#: over it, and several of them with nothing to choose between withhold the mark.
+#: See cordata-tech/qedro#29.
+REMOVALS = frozenset({"DROP", "TRUNCATE", DELETE})
 
 #: How an output says a run replaced its contents rather than adding to them
 #: (#35). A lifecycle state of the three that remove or replace, from any
@@ -148,7 +156,8 @@ class Tombstone:
     """When the erasure happened, and whether anybody proved it.
 
     `FACET` is an emitted `lifecycleStateChange` naming the dataset as dropped,
-    truncated or overwritten. `HISTORY` is a commit that removed rows, at or after
+    truncated or overwritten, or, at or after `--since`, a run that wrote it and
+    reported `jobType` `DELETE` (#36). `HISTORY` is a commit that removed rows, at or after
     `--since`, in the erased table's own record: a `DELETE` in a Delta table's history
     export (#82), or a snapshot in an Iceberg table's metadata (#91). `DECLARED` is a
     date typed on the command line —
@@ -183,6 +192,10 @@ class Tombstone:
     deleted_rows: int = 0
     snapshot: str = ""
     operation: str = ""
+    #: The run's job and the event's `producer`, for a `DELETE` run (#36), so the
+    #: record says whose word the instant rests on.
+    job: str = ""
+    producer: str = ""
 
     @property
     def evidenced(self) -> bool:
@@ -224,6 +237,8 @@ class Tombstone:
                 f"{self.at.isoformat()} — {self._row()}, which removed "
                 f"{count(self.deleted_rows, 'row')}"
             )
+        if self.evidenced and self.state == DELETE:
+            return f"{self.at.isoformat()} — {self._delete()}"
         if self.evidenced and self.state in REMOVALS:
             return f"{self.at.isoformat()} — emitted {self.state.lower()}"
         if self.evidenced:
@@ -241,7 +256,14 @@ class Tombstone:
         """
         if self.from_history:
             return f"every descendant was written after {self._row()}"
+        if self.state == DELETE:
+            return f"every descendant was written after {self._delete()}"
         return f"every descendant was written after the emitted {self.state.lower()}"
+
+    def _delete(self) -> str:
+        """The `DELETE` run the instant came from, and whose event reported it."""
+        by = words.code(self.producer) if self.producer else "a producer the event does not name"
+        return f"the `DELETE` run of {words.code(self.job)}, reported by {by}"
 
     def choice(self) -> str:
         """Which candidate was taken and why, or "" when there was only one."""
@@ -253,16 +275,20 @@ class Tombstone:
                 f"{self.candidates} {commits} in {words.code(self.history_file)} removed rows "
                 "from `--since` on; the first was taken"
             )
-        verbs = {"DROP": "dropped", "TRUNCATE": "truncated", "OVERWRITE": "overwrote"}
-        did = [verbs[s] for s in ("DROP", "TRUNCATE", "OVERWRITE") if s in self.candidate_states]
+        verbs = {
+            "DROP": "dropped", "TRUNCATE": "truncated", DELETE: "deleted from",
+            "OVERWRITE": "overwrote",
+        }  # fmt: skip
+        did = [verbs[s] for s in verbs if s in self.candidate_states]
         done = did[0] if len(did) == 1 else f"{', '.join(did[:-1])} or {did[-1]}"
         taken = (
             "the first after `--since` was taken"
             if self.chosen_by_since
             else "the latest was taken, as no `--since` says when the erasure was requested"
         )
+        removal = "a `DELETE`" if self.state == DELETE else "a drop or truncate"
         preferred = (
-            ", a drop or truncate in preference to an overwrite"
+            f", {removal} in preference to an overwrite"
             if self.state in REMOVALS and "OVERWRITE" in self.candidate_states
             else ""
         )
@@ -575,6 +601,14 @@ def _lifecycle(dataset: Any) -> str:
     return state.upper() if isinstance(state, str) else ""
 
 
+def _job_type(event: Event) -> str:
+    """The standard `jobType` facet's `jobType`, upper-cased, or "". Facets are raw
+    dictionaries, so anything not shaped as the spec says reads as none."""
+    facet = event.job.facets.get("jobType")
+    value = facet.get("jobType") if isinstance(facet, Mapping) else None
+    return value.upper() if isinstance(value, str) else ""
+
+
 def find_tombstone(events: Iterable[Event], dataset: str, *, since: datetime | None) -> Tombstone:
     """When the dataset was erased, from the events if anybody said so.
 
@@ -592,6 +626,12 @@ def find_tombstone(events: Iterable[Event], dataset: str, *, since: datetime | N
     - A drop or truncate is preferred over an overwrite. Spark reports an
       overwrite on every overwriting write, so on a table rewritten nightly the
       latest overwrite is last night's run rather than the erasure.
+
+    With `--since`, a completed run that wrote the dataset and reported the standard
+    `jobType` facet as `DELETE` is a candidate too, a removal beside a drop or
+    truncate (#36): warehouse-lineage writes one for each `DELETE` a warehouse's
+    history records. Without it, such a run is not asked, since a table pruned on a
+    schedule has a `DELETE` that is as likely the schedule.
     """
     runs: dict[str, dict[str, Any]] = {}
     for event in events:
@@ -602,18 +642,29 @@ def find_tombstone(events: Iterable[Event], dataset: str, *, since: datetime | N
         when = utc(event.event_time)
         run = runs.setdefault(
             event.run.run_id or f"{event.job.key}@{when.isoformat()}",
-            {"states": set(), "completed": None},
-        )
+            {"states": set(), "completed": None, "writes": False, "deletes": False,
+             "job": event.job.key, "producer": ""},
+        )  # fmt: skip
         if event.event_type == "COMPLETE":
             run["completed"] = when
+        if _job_type(event) == DELETE:
+            run["deletes"] = True
+        run["producer"] = run["producer"] or event.producer or ""
         for output in event.outputs:
-            if output.key == dataset and (state := _lifecycle(output)) in ERASURES:
+            if output.key != dataset:
+                continue
+            run["writes"] = True
+            if (state := _lifecycle(output)) in ERASURES:
                 run["states"].add(state)
+    if since is not None:
+        for run in runs.values():
+            if run["writes"] and run["deletes"]:
+                run["states"].add(DELETE)
 
     # A run reporting more than one state is taken at its strongest.
-    strongest = ("DROP", "TRUNCATE", "OVERWRITE")
+    strongest = ("DROP", "TRUNCATE", DELETE, "OVERWRITE")
     candidates = [
-        (run["completed"], next(s for s in strongest if s in run["states"]))
+        (run["completed"], next(s for s in strongest if s in run["states"]), run)
         for run in runs.values()
         if run["states"] and run["completed"] is not None
     ]
@@ -623,7 +674,7 @@ def find_tombstone(events: Iterable[Event], dataset: str, *, since: datetime | N
     if candidates:
         removals = [c for c in candidates if c[1] in REMOVALS]
         pool = removals or candidates
-        at, state = (
+        at, state, chosen = (
             min(pool, key=lambda c: c[0]) if since is not None else max(pool, key=lambda c: c[0])
         )
         # `since` is kept rather than dropped, so the record can say the two
@@ -636,8 +687,10 @@ def find_tombstone(events: Iterable[Event], dataset: str, *, since: datetime | N
             state=state,
             asserted_at=superseded,
             candidates=len(candidates),
-            candidate_states=frozenset(s for _, s in candidates),
+            candidate_states=frozenset(s for _, s, _ in candidates),
             chosen_by_since=since is not None,
+            job=chosen["job"] if state == DELETE else "",
+            producer=chosen["producer"] if state == DELETE else "",
         )
 
     if since is not None:

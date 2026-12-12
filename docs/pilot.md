@@ -288,6 +288,11 @@ and each output names them rather than filling them in:
   On a Delta table, pass its history export with `--table-history` as well: since
   0.41.0 the first `DELETE` in it at or after `--since` that removed rows is the
   moment of erasure, and the record counts it as evidence rather than as typed (#82).
+  On Snowflake or Databricks, where the `DELETE` ran as a statement rather than from an
+  instrumented job, convert the warehouse's history with warehouse-lineage and read its
+  events beside the rest: in the release after 0.43.0, the first `DELETE` run on the
+  erased table at or after `--since` is the moment of erasure, also counted as evidence
+  (#36).
 - **An erasure on an Iceberg, Delta or Hudi table is withheld** unless the table's
   history is checked. These formats keep earlier versions readable until they are
   expired, and no event shows an expiry, so a deleted row can still be read from a

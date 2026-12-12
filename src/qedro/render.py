@@ -1395,8 +1395,18 @@ def _(record: erasure_module.Record, *, indent: int = 2) -> str:
             "at": _when(record.tombstone.at),
             "provenance": str(record.tombstone.provenance),
             # The lifecycle state that proved it, where one did. Empty on an
-            # instant that came from `--since`, which the provenance also says.
-            "lifecycle_state": record.tombstone.state,
+            # instant that came from `--since`, which the provenance also says, and
+            # on a `DELETE` run (#36), which is not a lifecycle state: `run` says it.
+            "lifecycle_state": "" if record.tombstone.state == "DELETE" else record.tombstone.state,
+            # The `DELETE` run the instant came from, with its job and the event's
+            # `producer` (#36). Beside the paths a sign-off covers.
+            "run": {
+                "job_type": "DELETE",
+                "job": record.tombstone.job,
+                "producer": record.tombstone.producer or None,
+            }
+            if record.tombstone.state == "DELETE"
+            else None,
             "evidenced": record.tombstone.evidenced,
             "asserted_at": _when(record.tombstone.asserted_at),
             # How many completed runs could have been the erasure, and whether

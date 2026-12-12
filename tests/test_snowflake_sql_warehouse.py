@@ -102,6 +102,17 @@ class TestAnErasureAcrossBothProducers:
             table("bi.top_customers"): table("bi.revenue_by_customer"),
         }
 
+    def test_erasing_the_worksheet_s_table_takes_its_instant_from_the_delete(self):
+        # #36, as on Databricks: ACCESS_HISTORY recorded the DELETE, and
+        # warehouse-lineage reported it as a run with jobType DELETE.
+        record = erasure.build(
+            events(), dataset=table("bi.revenue_by_customer"), config=CONFIG, since=BETWEEN
+        )
+        tombstone = record.tombstone
+        assert (tombstone.state, tombstone.evidenced) == ("DELETE", True)
+        assert tombstone.at == datetime(2026, 12, 12, 10, 23, 6, 741000, tzinfo=UTC)
+        assert tombstone.job == f"{NAMESPACE}/qedro#76 erasure"
+
     def test_the_view_keeps_no_earlier_versions_and_the_table_keeps_them_in_time_travel(self):
         history = dict(self.erased().scope.history)
         assert table("bi.top_customers") not in history

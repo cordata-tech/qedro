@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- `qedro erasure --since` takes the erasure's instant from a `DELETE` in the lineage: the
+  first completed run at or after it that wrote the erased dataset and reports the
+  standard `jobType` facet as `DELETE`, as warehouse-lineage writes for each `DELETE` a
+  Snowflake or Databricks history recorded (#36). The record counts it as evidence, as an
+  emitted drop, instead of a typed date, and names the run's job and `producer`; the
+  JSON's `tombstone.run` holds both, and `lifecycle_state` stays empty. A record with no
+  such run reads as before, and without `--since` none is asked.
 - `qedro erasure --table-history` also reads an export of Snowflake's `TABLES` view, with
   `EXPORTED_AT` and `STREAMS` added by the query in `docs/erasure.md`, and settles a
   Snowflake table from its own retention instead of counting it as keeping its earlier

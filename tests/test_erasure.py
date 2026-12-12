@@ -40,10 +40,13 @@ def event(
     run="",
     lifecycle="",
     materialized="",
+    job_type="",
+    producer=None,
 ):
     """One event. `lifecycle` puts the standard facet on every dataset it names,
     and `materialized` puts dbt's `dbt_model` facet there, as openlineage-dbt
-    sends it on each output."""
+    sends it on each output. `job_type` puts the standard `jobType` facet on the
+    job, as warehouse-lineage does with a statement's type (#36)."""
 
     def side(keys):
         out = []
@@ -63,14 +66,20 @@ def event(
             out.append(dataset)
         return out
 
+    job_facets = (
+        {"jobType": {"processingType": "BATCH", "integration": "SNOWFLAKE", "jobType": job_type}}
+        if job_type
+        else {}
+    )
     parsed = parse_event(
         {
             "eventType": state,
             "eventTime": at(day, hour).isoformat(),
             "run": {"runId": run or f"{name}-{day}-{hour}"},
-            "job": {"namespace": "acme", "name": name, "facets": {}},
+            "job": {"namespace": "acme", "name": name, "facets": job_facets},
             "inputs": side(reads),
             "outputs": side(writes),
+            **({"producer": producer} if producer else {}),
         }
     )
     assert parsed is not None
@@ -312,6 +321,77 @@ class TestChoosingTheErasureAmongSeveral:
         out = record([*self.nightly(), *chain(day=10)], since=at(4, 12))
         tombstone = json.loads(render.FORMATS["json"](out))["tombstone"]
         assert (tombstone["candidates"], tombstone["chosen_by_since"]) == (3, True)
+
+
+WAREHOUSE_LINEAGE = "https://github.com/cordata-tech/warehouse-lineage/tree/v0.2.0"
+
+
+def delete_run(day, *, hour=10, dataset=ERASED, run=""):
+    """A `DELETE` statement, as warehouse-lineage writes it from a warehouse's history."""
+    return event("erasure", writes=[dataset], day=day, hour=hour, run=run or f"delete-{day}",
+                 job_type="DELETE", producer=WAREHOUSE_LINEAGE)  # fmt: skip
+
+
+class TestADeleteRunAsTheErasure:
+    """#36: with `--since`, a run that wrote the erased dataset and reported `jobType`
+    `DELETE` is a removal, so the instant rests on what a producer reported rather than
+    on a typed date."""
+
+    def test_with_since_the_first_delete_after_it_is_the_erasure(self):
+        out = record([delete_run(3), delete_run(5), delete_run(7), *chain()], since=at(4))
+        assert out.tombstone.at == at(5)
+        assert out.tombstone.provenance is Provenance.FACET and out.tombstone.evidenced
+        assert out.tombstone.state == "DELETE"
+        assert (out.tombstone.job, out.tombstone.producer) == ("acme/erasure", WAREHOUSE_LINEAGE)
+
+    def test_it_earns_the_mark_when_everything_was_rewritten_after_it(self):
+        out = record([delete_run(5), *chain(day=10)], since=at(4))
+        assert out.complete
+        assert "the `DELETE` run of `acme/erasure`, reported by" in out.tombstone.earned()
+
+    def test_without_since_a_delete_is_not_asked(self):
+        # On a table pruned on a schedule the latest DELETE is as likely the schedule.
+        out = record([delete_run(5), *chain()])
+        assert out.tombstone.at is None and out.tombstone.candidates == 0
+
+    def test_a_delete_from_another_dataset_is_not_the_erasure(self):
+        out = record([delete_run(5, dataset="wh/crm_raw.other"), *chain()], since=at(4))
+        assert out.tombstone.provenance is Provenance.DECLARED
+
+    def test_a_job_type_on_another_event_of_the_run_counts(self):
+        events = [
+            event("erasure", day=5, state="START", run="r", job_type="DELETE"),
+            event("erasure", writes=[ERASED], day=5, hour=11, run="r"),
+        ]
+        assert record(events, since=at(4)).tombstone.state == "DELETE"
+
+    def test_a_delete_is_a_removal_preferred_over_an_overwrite(self):
+        events = [*spark_write(5), delete_run(6), *chain()]
+        out = record(events, since=at(4))
+        assert (out.tombstone.state, out.tombstone.at) == ("DELETE", at(6))
+        assert "a `DELETE` in preference to an overwrite" in out.tombstone.choice()
+
+    def test_a_drop_in_the_same_run_is_taken_over_the_delete(self):
+        events = [
+            event("erasure", writes=[ERASED], day=5, run="r", lifecycle="DROP", job_type="DELETE")
+        ]
+        assert record(events, since=at(4)).tombstone.state == "DROP"
+
+    def test_every_format_names_the_run_and_its_producer(self):
+        import json
+
+        from qedro import render
+
+        out = record([delete_run(5), *chain()], since=at(4))
+        tombstone = json.loads(render.FORMATS["json"](out))["tombstone"]
+        assert tombstone["provenance"] == "facet" and tombstone["lifecycle_state"] == ""
+        assert tombstone["run"] == {
+            "job_type": "DELETE", "job": "acme/erasure", "producer": WAREHOUSE_LINEAGE,
+        }  # fmt: skip
+        for fmt, renderer in render.FORMATS.items():
+            if fmt == "json":
+                continue
+            assert "the `DELETE` run of" in as_text(renderer(out)).replace("'", "`"), fmt
 
 
 class TestTheWalk:

@@ -275,6 +275,25 @@ overwrote the dataset, prefers a drop or truncate where there is one, and with
 request. Without `--since` it takes the latest, and withholds the mark when that is one
 of several overwrites, since nothing then says which run was the erasure.
 
+**A `DELETE` statement in the lineage is evidence too, with `--since`** (#36). A run that
+wrote the erased dataset and carries the standard `jobType` facet with `jobType`
+`DELETE` is a removal beside a drop or truncate, and the first one completed at or after
+`--since` is the erasure, its completion the instant. That is the run
+[warehouse-lineage](https://github.com/cordata-tech/warehouse-lineage) writes for each
+`DELETE` a warehouse's own history recorded, on Snowflake from `ACCESS_HISTORY` and on
+Databricks from `system.access.table_lineage` with the query history, so an erasure done
+in a SQL editor or a worksheet no longer rests on a typed date once its history is
+converted. Without `--since` such a run is not asked, because on a table pruned on a
+schedule the latest `DELETE` is as likely the schedule as the erasure. The tombstone
+line names the run's job and the event's `producer`, since the instant rests on what that
+producer reported; in the JSON, `tombstone.provenance` is `facet`, `lifecycle_state` is
+empty, and `tombstone.run` names the job and producer. Two limits come with it, accepted
+on #36: `DELETE` is the warehouse's statement type rather than one of the kinds of job
+OpenLineage's `jobType` lists, so this reads a convention warehouse-lineage uses; and the
+events carry no row count, so a `DELETE` that matched nothing is taken as readily as one
+that removed the subject's rows, where a Delta history's `DELETE` counts only with
+`numDeletedRows` above zero (#82).
+
 **It reports datasets, not rows.** It can show that a dataset descends from the erased
 one and that a job wrote it afterwards. It cannot show that a particular data
 subject's rows are gone, because no lineage event carries that — and a tool that blurred

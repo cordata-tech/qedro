@@ -94,6 +94,18 @@ class TestAnErasureAcrossBothProducers:
             table("bi.top_customers"): table("bi.revenue_by_customer"),
         }
 
+    def test_erasing_the_sql_editor_s_table_takes_its_instant_from_the_delete(self):
+        # #36: the history recorded the DELETE, and warehouse-lineage reported it as a
+        # run with jobType DELETE, so the instant is evidence rather than typed.
+        record = erasure.build(
+            events(), dataset=table("bi.revenue_by_customer"), config=CONFIG, since=BETWEEN
+        )
+        tombstone = record.tombstone
+        assert (tombstone.state, tombstone.evidenced) == ("DELETE", True)
+        assert tombstone.at == datetime(2026, 12, 9, 18, 12, 1, 175000, tzinfo=UTC)
+        assert tombstone.job == f"{HOST}/qedro#76 erasure"
+        assert tombstone.producer.startswith("https://github.com/cordata-tech/warehouse-lineage/")
+
     def test_the_view_keeps_no_earlier_versions_and_the_tables_do(self):
         history = dict(self.erased().scope.history)
         assert table("bi.top_customers") not in history
