@@ -416,8 +416,8 @@ class RetentionCheck:
     #: What the data is measured against, as for `HistoryCheck`.
     boundary: datetime
     boundary_from: str
-    #: Why that data may still be readable, or "" when its retention has passed and
-    #: nothing keeps it; and until when, said either way.
+    #: Why that data may still be kept, through Time Travel, Fail-safe or a stream, or
+    #: "" when its retention has passed and nothing keeps it; and until when, either way.
     held: str = ""
     gone: str = ""
 
@@ -1169,7 +1169,9 @@ def _retention_text(check: RetentionCheck) -> str:
     before = f"what {words.code(check.dataset)} held before {check.boundary_from}, "
     before += check.boundary.isoformat()
     if check.held:
-        return f"{said}: {before}, may still be readable: {check.held}"
+        # "Kept", not "readable": in Fail-safe, or held for a stream, the data is past
+        # Time Travel and readable by nobody, and still there (#88's capture).
+        return f"{said}: {before}, may still be kept: {check.held}"
     return f"{said}: {before}, is no longer kept: {check.gone}"
 
 

@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from qedro import config, erasure, render, tablehistory, tableretention
 from qedro.errors import ConfigError
 from qedro.events import parse_event
+from qedro.sources import read_dir
 from qedro.tableretention import Table, TableRetention
 
 NAMESPACE = "snowflake://ACMEORG-AC00000"
@@ -200,7 +202,7 @@ class TestAnErasureRecord:
         [checked] = record.scope.retention_checked
         assert checked.held and "overwritten at 2026-12-12T16:19:41+00:00" in checked.held
         assert record.scope.history == ()
-        assert any("may still be readable" in r for r in record.completeness.reasons)
+        assert any("may still be kept" in r for r in record.completeness.reasons)
         assert not record.complete
 
     def test_past_a_transient_tables_retention_it_no_longer_withholds_for_it(self, tmp_path):
@@ -227,4 +229,79 @@ class TestAnErasureRecord:
         # So a reader labels it a Snowflake check from the record, not as a Delta history.
         assert entry["format"] == "snowflake"
         for fmt in ("markdown", "text"):
-            assert "may still be readable" in render.FORMATS[fmt](record)
+            assert "may still be kept" in render.FORMATS[fmt](record)
+
+
+#: The trial account's three erased tables, each with the moment its erasure was asked
+#: for, just before its DELETE.
+TRIAL_TABLES = {
+    "BI.REVENUE_BY_CUSTOMER": datetime(2026, 12, 12, 16, 19, tzinfo=UTC),
+    "ACME.CRM_CUSTOMERS": datetime(2026, 12, 12, 16, 19, tzinfo=UTC),
+    "STREAM_CHECK.THROWAWAY": datetime(2026, 12, 12, 16, 46, tzinfo=UTC),
+}
+
+
+class TestTheTrialAccount:
+    """The capture in tests/fixtures/snowflake-retention (#88): three tables a DELETE
+    erased from on 2026-12-12, each table's export taken inside its one-day retention
+    and after it, and what Snowflake itself showed at those moments. The record has to
+    say, table by table, what Snowflake did."""
+
+    FIXTURE = Path("tests/fixtures/snowflake-retention")
+
+    def check(self, table: str, when: str):
+        events, report = read_dir(self.FIXTURE / "events")
+        assert report.clean, report.reasons()
+        record = erasure.build(
+            list(events), dataset=key(table.lower()), config=CONFIG, since=TRIAL_TABLES[table],
+            histories=tablehistory.load([str(self.FIXTURE / when)]),
+        )  # fmt: skip
+        # The instant is the table's own DELETE, as warehouse-lineage reported it (#36).
+        assert record.tombstone.state == "DELETE" and record.tombstone.evidenced
+        [checked] = record.scope.retention_checked
+        return checked
+
+    def observed(self, name: str) -> dict:
+        rows = json.loads((self.FIXTURE / "observed" / name).read_text())
+        return {row.get("table", "").removeprefix("ACME_PROBE."): row for row in rows}
+
+    def storage(self) -> dict:
+        rows = json.loads((self.FIXTURE / "observed/table_storage_metrics.after.json").read_text())
+        return {
+            f"{r['TABLE_SCHEMA']}.{r['TABLE_NAME']}": r
+            for r in rows
+            if not r["DELETED"] and r["TABLE_CREATED"] >= "2026-12-12 16"
+        }
+
+    @pytest.mark.parametrize("table", list(TRIAL_TABLES))
+    def test_inside_its_retention_each_table_is_held_and_snowflake_still_read_it(self, table):
+        checked = self.check(table, "during")
+        assert "Time Travel keeps the table as it stood before that readable" in checked.held
+        assert self.observed("time_travel_reads.during.json")[table]["rows_before_delete"] == 1
+
+    def test_after_it_a_transient_table_is_gone_and_snowflake_kept_nothing(self):
+        checked = self.check("ACME.CRM_CUSTOMERS", "after")
+        assert not checked.held and "a transient table has no Fail-safe" in checked.gone
+        assert (
+            self.observed("time_travel_reads.after.json")["ACME.CRM_CUSTOMERS"][
+                "rows_before_delete"
+            ]
+            is None
+        )
+        kept = self.storage()["ACME.CRM_CUSTOMERS"]
+        assert (kept["TIME_TRAVEL_BYTES"], kept["FAILSAFE_BYTES"]) == (0, 0)
+
+    def test_after_it_a_permanent_table_is_held_for_fail_safe_where_snowflake_moved_it(self):
+        checked = self.check("BI.REVENUE_BY_CUSTOMER", "after")
+        assert "Fail-safe keeps a permanent table's data until 2026-12-20" in checked.held
+        kept = self.storage()["BI.REVENUE_BY_CUSTOMER"]
+        assert kept["TIME_TRAVEL_BYTES"] == 0 and kept["FAILSAFE_BYTES"] > 0
+
+    def test_after_it_a_table_with_a_stream_is_held_and_snowflake_still_stored_it(self):
+        # Snowflake refused the read through Time Travel, and still held the bytes: the
+        # stream kept the data, which is what the record says, not that it is readable.
+        checked = self.check("STREAM_CHECK.THROWAWAY", "after")
+        assert "a stream not yet read keeps the table's data" in checked.held
+        read = self.observed("time_travel_reads.after.json")["STREAM_CHECK.THROWAWAY"]
+        assert read["rows_before_delete"] is None
+        assert self.storage()["STREAM_CHECK.THROWAWAY"]["TIME_TRAVEL_BYTES"] > 0

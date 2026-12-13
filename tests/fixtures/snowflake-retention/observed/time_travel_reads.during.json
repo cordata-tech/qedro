@@ -1,0 +1,26 @@
+[
+  {
+    "table": "ACME_PROBE.BI.REVENUE_BY_CUSTOMER",
+    "delete_query_id": "01c90633-0000-c794-0001-603a0008c106",
+    "deleted_at": "2026-12-12T16:19:41.060390+00:00",
+    "read_at": "2026-12-13T08:27:17.566286+00:00",
+    "rows_now": 0,
+    "rows_before_delete": 1
+  },
+  {
+    "table": "ACME_PROBE.ACME.CRM_CUSTOMERS",
+    "delete_query_id": "01c90633-0000-c78c-0001-603a0008a12a",
+    "deleted_at": "2026-12-12T16:19:42.319636+00:00",
+    "read_at": "2026-12-13T08:27:18.079244+00:00",
+    "rows_now": 0,
+    "rows_before_delete": 1
+  },
+  {
+    "table": "ACME_PROBE.STREAM_CHECK.THROWAWAY",
+    "delete_query_id": "01c9064e-0000-c736-0001-603a0008b21e",
+    "deleted_at": "2026-12-12T16:46:17.897216+00:00",
+    "read_at": "2026-12-13T08:27:18.498059+00:00",
+    "rows_now": 0,
+    "rows_before_delete": 1
+  }
+]

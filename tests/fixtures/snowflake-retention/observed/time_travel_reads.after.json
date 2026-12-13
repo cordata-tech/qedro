@@ -1,0 +1,29 @@
+[
+  {
+    "table": "ACME_PROBE.BI.REVENUE_BY_CUSTOMER",
+    "delete_query_id": "01c90633-0000-c794-0001-603a0008c106",
+    "deleted_at": "2026-12-12T16:19:41.060390+00:00",
+    "read_at": "2026-12-13T20:04:41.447590+00:00",
+    "rows_now": 0,
+    "rows_before_delete": null,
+    "rows_before_delete_error": "000707 (02000): Time travel data is not available for table REVENUE_BY_CUSTOMER. The requested time is either beyond the allowed time travel period or before the object creation time. (request_id=d189145f-f78e-4db0-9aa1-9e25333ad9b8, sfqid=01c90cb4-0000-c7fb-0001-603a0009b186)"
+  },
+  {
+    "table": "ACME_PROBE.ACME.CRM_CUSTOMERS",
+    "delete_query_id": "01c90633-0000-c78c-0001-603a0008a12a",
+    "deleted_at": "2026-12-12T16:19:42.319636+00:00",
+    "read_at": "2026-12-13T20:04:41.660630+00:00",
+    "rows_now": 0,
+    "rows_before_delete": null,
+    "rows_before_delete_error": "000707 (02000): Time travel data is not available for table CRM_CUSTOMERS. The requested time is either beyond the allowed time travel period or before the object creation time. (request_id=5cb5a918-c078-40cc-ac9c-7ada843766f9, sfqid=01c90cb4-0000-c82b-0001-603a000a002a)"
+  },
+  {
+    "table": "ACME_PROBE.STREAM_CHECK.THROWAWAY",
+    "delete_query_id": "01c9064e-0000-c736-0001-603a0008b21e",
+    "deleted_at": "2026-12-12T16:46:17.897216+00:00",
+    "read_at": "2026-12-13T20:04:41.894819+00:00",
+    "rows_now": 0,
+    "rows_before_delete": null,
+    "rows_before_delete_error": "000707 (02000): Time travel data is not available for table THROWAWAY. The requested time is either beyond the allowed time travel period or before the object creation time. (request_id=56d0c0e4-e039-4f51-a44d-8e48d8465806, sfqid=01c90cb4-0000-c824-0001-603a000a1026)"
+  }
+]

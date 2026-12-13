@@ -258,6 +258,29 @@ reports; for a descendant, its first rebuild since), and adds the retention:
   those seven days have passed as well, decided on #88 because the data can still be
   brought back.
 
+On a trial account, `tests/fixtures/snowflake-retention`, the transient
+`ACME.CRM_CUSTOMERS` lost a customer to a `DELETE` at 16:19 UTC, and its export taken the
+next evening settles it; Snowflake by then refused the read from before the `DELETE` and
+held no bytes of the table's earlier data:
+
+```console
+$ qedro erasure tests/fixtures/snowflake-retention/events \
+    --dataset ACME_PROBE.ACME.CRM_CUSTOMERS --since 2026-12-12T16:19:00Z \
+    --table-history tests/fixtures/snowflake-retention/after
+    table history tests/fixtures/snowflake-retention/after/acme_probe.tables.history.json,
+                  as of 2026-12-13T20:04:25.474000+00:00: what
+                  snowflake://ACMEORG-AC00000/ACME_PROBE.ACME.CRM_CUSTOMERS held before
+                  the start of the erasure's run, 2026-12-12T16:19:42.879000+00:00, is
+                  no longer kept: overwritten at 2026-12-12T16:19:42.879000+00:00; its
+                  retention of 1 day ended at 2026-12-13T16:19:42.879000+00:00, no
+                  stream names it, and a transient table has no Fail-safe
+```
+
+The same export says the permanent table erased from at the same time is in Fail-safe
+until 2026-12-20, where Snowflake had moved its bytes, and that a table with a stream
+nobody read is kept by the stream: Snowflake refused that table's read through Time Travel
+and still stored its bytes, which is why the record says *kept* rather than *readable*.
+
 When no write to the table at or after the erasure appears in the events, nothing shows
 its data was overwritten, and the record withholds. The retention the export gives is
 the one the record uses: Snowflake moves data out of Time Travel when the period is
