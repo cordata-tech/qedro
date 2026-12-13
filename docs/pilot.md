@@ -290,7 +290,7 @@ and each output names them rather than filling them in:
   moment of erasure, and the record counts it as evidence rather than as typed (#82).
   On Snowflake or Databricks, where the `DELETE` ran as a statement rather than from an
   instrumented job, convert the warehouse's history with warehouse-lineage and read its
-  events beside the rest: in the release after 0.43.0, the first `DELETE` run on the
+  events beside the rest: since 0.44.0, the first `DELETE` run on the
   erased table at or after `--since` is the moment of erasure, also counted as evidence
   (#36).
 - **An erasure on an Iceberg, Delta or Hudi table is withheld** unless the table's
@@ -311,10 +311,10 @@ and each output names them rather than filling them in:
   no event says which, so qedro counts every Snowflake table as keeping them and
   withholds the mark (#87). Once the retention period has passed since the erasure,
   the rows are out of Time Travel; a permanent table's stay seven more days in
-  Fail-safe, which only Snowflake Support can recover. In the release after 0.43.0,
-  an export of Snowflake's `TABLES` view with `EXPORTED_AT` and `STREAMS` added, passed
-  with `--table-history`, settles it from each table's own retention: the record says
-  until when the erased rows stay readable, and stops withholding for a table once that
+  Fail-safe, which only Snowflake Support can recover. Since 0.44.0, an export of
+  Snowflake's `TABLES` view with `EXPORTED_AT` and `STREAMS` added, passed with
+  `--table-history`, settles it from each table's own retention: the record says until
+  when the erased rows may still be kept, and stops withholding for a table once that
   and, for a permanent table, Fail-safe's seven days have passed (#88). The query is in
   [erasure.md](erasure.md).
 

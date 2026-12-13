@@ -8,35 +8,41 @@ before `1.0`.
 
 ## Unreleased
 
-- `qedro erasure` counts a view that nothing rewrote since the erasure as reached when
-  every dataset it reads that descends from the erased one is reached (#93): a view
-  stores no rows, so it no longer shows the erased ones once those are rewritten. A view
-  is one dbt materialises as `view` or the standard `datasetType` facet calls `VIEW`; a
-  materialised view still needs a rewrite. The state says what the view was reached
-  through, the scope gives it a `view` line, and the JSON adds `reached_through` and
-  `scope.through_view`. A record over such a view now reports it as reached where it
-  reported it as not written, so a sign-off on that record reopens.
-- `qedro erasure --since` takes the erasure's instant from a `DELETE` in the lineage: the
-  first completed run at or after it that wrote the erased dataset and reports the
-  standard `jobType` facet as `DELETE`, as warehouse-lineage writes for each `DELETE` a
-  Snowflake or Databricks history recorded (#36). The record counts it as evidence, as an
-  emitted drop, instead of a typed date, and names the run's job and `producer`; the
-  JSON's `tombstone.run` holds both, and `lifecycle_state` stays empty. A record with no
-  such run reads as before, and without `--since` none is asked.
-- `qedro erasure --table-history` also reads an export of Snowflake's `TABLES` view, with
-  `EXPORTED_AT` and `STREAMS` added by the query in `docs/erasure.md`, and settles a
-  Snowflake table from its own retention instead of counting it as keeping its earlier
-  data (#88). The record says until when the erased rows stay readable through Time
-  Travel, and stops withholding the mark for a table once that has passed, unless a
-  stream names it, and for a permanent table once Fail-safe's seven days have passed
-  too. The JSON lists each table checked under `scope.table_history`, with the fields
-  a Delta table has there and a new `format`, `delta` or `snowflake` on every entry, so
-  a reader can tell the two apart from the record. An export without `EXPORTED_AT` or
-  `STREAMS` is refused.
-- Snowflake's own history, through warehouse-lineage's new `snowflake` converter, is
+## 0.44.0 — 2026-12-13
+
+Snowflake and Databricks erasures done in a SQL editor or a worksheet can earn the mark:
+their instant, their views and, on Snowflake, their tables' retention now come from
+evidence.
+
+- **A Snowflake table's own retention settles its erasure** (#88). `qedro erasure
+  --table-history` also reads an export of Snowflake's `TABLES` view, with `EXPORTED_AT`
+  and `STREAMS` added by the query in `docs/erasure.md`, instead of counting every
+  Snowflake table as keeping its earlier data. The record says until when what a table
+  held may still be kept: through Time Travel for its `RETENTION_TIME` after the first
+  write since the erasure, for a permanent table seven more days in Fail-safe, and while
+  a stream nobody read names a table with a retention under 14 days. Past those, it stops
+  withholding the mark for that table. Checked against a trial account's exports inside
+  and after a one-day retention, and against what Snowflake showed at each moment. An
+  export without `EXPORTED_AT` or `STREAMS` is refused. Each entry of the JSON's
+  `scope.table_history`, Delta's included, now carries `format`, `delta` or `snowflake`.
+- **A `DELETE` in the lineage is the erasure's instant, with `--since`** (#36): the first
+  completed run at or after it that wrote the erased dataset and reports the standard
+  `jobType` facet as `DELETE`, as warehouse-lineage writes for each `DELETE` a Snowflake
+  or Databricks history recorded. The record counts it as evidence, as an emitted drop,
+  instead of a typed date, and names the run's job and `producer`; the JSON's
+  `tombstone.run` holds both, and `lifecycle_state` stays empty. A record with no such run
+  reads as before, and without `--since` none is asked.
+- **A view nothing rewrote is reached through what it reads** (#93): when every dataset
+  it reads that descends from the erased one is reached, since a view stores no rows. A
+  view is one dbt materialises as `view` or the standard `datasetType` facet calls
+  `VIEW`; a materialised view still needs a rewrite. The state says what the view was
+  reached through, the scope gives it a `view` line, and the JSON adds `reached_through`
+  and `scope.through_view`. **A record over such a view now reports it as reached where
+  it reported it as not written, so a sign-off on that record reopens.**
+- Snowflake's own history, through warehouse-lineage's `snowflake` converter (0.2.0), is
   tested beside `dbt-ol`'s events for the same work: a worksheet's statements join the
   tables the dbt models wrote, each model stays one activity, and an erasure's chain
-  runs through both, as on Databricks (#76). No change to qedro itself.
+  runs through both, as on Databricks (#76).
 
 ## 0.43.0 — 2026-12-10
 
