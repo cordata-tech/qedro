@@ -8,6 +8,10 @@ before `1.0`.
 
 ## Unreleased
 
+- `docs/compatibility.md` and `docs/pilot.md` say that qedro cannot read lineage back
+  from Datadog, which documents no API for it, and show how a team that sends its events
+  there keeps a copy qedro reads with a composite transport (#68).
+
 ## 0.44.0 — 2026-12-13
 
 Snowflake and Databricks erasures done in a SQL editor or a worksheet can earn the mark:

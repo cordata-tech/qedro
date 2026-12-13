@@ -91,6 +91,14 @@ keeps your current backend exactly as it is and adds a second destination that w
 the raw events, which is what qedro reads. Nothing about the existing backend changes,
 and the copy can be removed when the pilot ends.
 
+This is also the route when your backend keeps the events somewhere qedro cannot read
+them back from. Datadog is one: its Data Observability takes OpenLineage events and
+documents no API to read them out ([compatibility.md](compatibility.md)). With the Python
+client, its `datadog` transport goes in as the backend below, `type: datadog` in place of
+`type: http`, and reads `DD_API_KEY` and `DD_SITE` from the environment; if your events
+reach Datadog through the Datadog Agent's OpenLineage proxy instead, keep the proxy's URL
+as the `http` backend, since the Agent forwards only to Datadog.
+
 **dbt (`dbt-ol`), Airflow, and anything else using the Python client.** Put this in
 `openlineage.yml`, or point `OPENLINEAGE_CONFIG` at it:
 
