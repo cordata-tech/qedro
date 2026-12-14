@@ -112,7 +112,15 @@ HISTORY = frozenset({"iceberg", "delta", "hudi"})
 #:   table's retention period, up to a day on a transient table and up to 90 days on a
 #:   permanent one, then seven days of Fail-safe for a permanent table, recoverable by
 #:   Snowflake (#87). No event says a table's retention or whether it is transient.
-DEFAULT_FORMAT = {"unity-catalog/": "delta", "snowflake://": "snowflake"}
+#: - BigQuery keeps a table's changed or deleted data readable through time travel for
+#:   the window its dataset or project sets, two to seven days and seven by default,
+#:   then seven days of fail-safe that Google can recover (#95). No event says the
+#:   window. OpenLineage's namespace for BigQuery is `bigquery`, with no host.
+DEFAULT_FORMAT = {
+    "unity-catalog/": "delta",
+    "snowflake://": "snowflake",
+    "bigquery/": "bigquery",
+}
 
 #: Why each `DEFAULT_FORMAT` is assumed, finishing "No event …, so …" in the reason.
 ASSUMED_BECAUSE = {
@@ -125,6 +133,12 @@ ASSUMED_BECAUSE = {
         "keeping them: Time Travel keeps a table's earlier data readable for its retention "
         "period, up to a day on a transient table and up to 90 days on a permanent one, and "
         "Fail-safe keeps a permanent table's for seven days after that"
+    ),
+    "bigquery": (
+        "says how long BigQuery keeps {versions}, so {they} counted as keeping them: "
+        "time travel keeps a table's changed or deleted data readable for the window its "
+        "dataset or project sets, two to seven days and seven by default, and fail-safe "
+        "keeps deleted data for seven days after that"
     ),
 }
 

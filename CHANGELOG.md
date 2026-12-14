@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+- **An erasure over BigQuery is withheld for time travel** (#95). BigQuery keeps a
+  table's changed or deleted data readable for two to seven days, as its dataset or
+  project sets it, then seven days in fail-safe, and no event says the window. qedro
+  counted a BigQuery table as keeping no earlier versions, so a record could earn the
+  mark while the erased rows could still be read back; it now counts every table keyed
+  `bigquery/…` as keeping them, says it assumed so, and names the format `bigquery` in
+  the JSON's `scope.history`. A view is left out, as before.
 - `docs/compatibility.md` and `docs/pilot.md` say that qedro cannot read lineage back
   from Datadog, which documents no API for it, and show how a team that sends its events
   there keeps a copy qedro reads with a composite transport (#68).

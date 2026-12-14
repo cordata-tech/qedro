@@ -107,6 +107,18 @@ reason says so, and the JSON's `scope.history` names the format `snowflake`, mar
 `--table-history`, settles it (below), as `--table-metadata` and the same flag settle
 Iceberg and Delta.
 
+**A BigQuery table is counted as keeping its earlier versions** (#95). BigQuery's time
+travel keeps a table's changed or deleted data readable, with `FOR SYSTEM_TIME AS OF`,
+for the window its dataset or project sets, from two to seven days and seven by
+default; a table's contents before a `CREATE OR REPLACE TABLE`, and a dropped table,
+are kept the same way. Deleted data then stays seven days in fail-safe, which nobody
+can query and Google can recover
+([time travel and fail-safe](https://docs.cloud.google.com/bigquery/docs/time-travel)).
+No event says the window, so qedro counts every table keyed `bigquery/…` as keeping
+earlier versions unless an event names a format or says the dataset is a view, and the
+JSON's `scope.history` names the format `bigquery`, marked `"assumed": true`. Nothing
+yet reads a dataset's window to settle it.
+
 **An Iceberg table's own metadata settles it.** Its current `metadata.json`, which the
 catalog's own tools give, lists every snapshot the table still keeps and when each was
 committed. Handed to qedro with `--table-metadata` (a file, or a directory of them, and
