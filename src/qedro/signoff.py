@@ -207,20 +207,28 @@ class SignOff:
         own = self.for_record(payload)
         return own[-1].state if own else "draft"
 
-    def standing(self, payload: Mapping[str, Any]) -> Standing:
+    def standing(self, payload: Mapping[str, Any], signers: Signers | None = None) -> Standing:
+        """Where *payload* stands, each entry's signature checked against *signers*
+        (#72). Without them a signed entry reads as not checked, never as verified."""
         own = self.for_record(payload)
         earlier = tuple(e for e in self.entries if e not in own)
         latest = own[-1] if own else None
         approved = next((e for e in reversed(own) if e.state == "approved"), None)
+        prepared = preparer(own, before=approved)
+        check = (signers or Signers()).check
         return Standing(
             state=latest.state if latest else "draft",
             latest=latest,
             approved=approved,
-            prepared=preparer(own, before=approved),
+            prepared=prepared,
             earlier=next(
                 (e for e in reversed(earlier) if e.state in ("approved", "published")), None
             ),
             narrower=latest is not None and latest.state != "draft" and latest.coverage < COVERAGE,
+            latest_check=check(latest) if latest else None,
+            approved_check=check(approved) if approved else None,
+            prepared_check=check(prepared) if prepared else None,
+            checking=bool(signers and signers.allowed),
         )
 
 
@@ -252,14 +260,32 @@ class Standing:
     narrower: bool = False
     #: Who sent this version for sign-off, the preparer, beside its approver (#47).
     prepared: Entry | None = None
+    #: What checking each of those entries' signatures found (#72).
+    latest_check: signing.Verification | None = None
+    approved_check: signing.Verification | None = None
+    prepared_check: signing.Verification | None = None
+    #: Whether an allowed-signers file is set, so an unsigned entry is worth saying.
+    checking: bool = False
 
     @property
     def second_person(self) -> bool | None:
         """Whether a different person approved this version than prepared it, or
-        `None` while nothing is approved. Compared as typed with `--as`."""
+        `None` while nothing is approved. Compared as verified signers when both
+        entries' signatures verify (#72), else as typed with `--as`."""
         if self.approved is None or self.prepared is None:
             return None
+        both = (self.approved_check, self.prepared_check)
+        if all(c is not None and c.state == signing.VERIFIED for c in both):
+            assert self.approved_check is not None and self.prepared_check is not None
+            return self.approved_check.signer != self.prepared_check.signer
         return not same_person(self.approved.by, self.prepared.by)
+
+    def _signed(self, check: signing.Verification | None) -> str:
+        """What checking an entry's signature found, as an aside, or "" for an unsigned
+        entry where nothing is checked: a file with no signatures reads as before."""
+        if check is None or (check.state == signing.UNSIGNED and not self.checking):
+            return ""
+        return f"; {check.describe()}"
 
     def _four_eyes(self) -> str:
         if self.second_person is None:
@@ -272,10 +298,11 @@ class Standing:
     def describe(self) -> str:
         if self.latest is not None and self.state != "draft":
             line = self.latest.describe(self._four_eyes() if self.state == "approved" else "")
+            line += self._signed(self.latest_check)
             if self.state == "published" and self.approved is not None:
                 line += (
                     f" (approved by {self.approved.by} on {self.approved.at.date()}"
-                    f"{self._four_eyes()})"
+                    f"{self._four_eyes()}{self._signed(self.approved_check)})"
                 )
             if self.narrower:
                 line += (
@@ -420,6 +447,7 @@ def sign(
     note: str = "",
     four_eyes: bool = True,
     key: str | Path | None = None,
+    signers: Signers | None = None,
 ) -> tuple[Path, Entry]:
     """Add one entry to a record's sign-off file, after checking the step is allowed.
 
@@ -428,7 +456,10 @@ def sign(
     for a team where one person does both, and the sign-off then says so.
 
     With *key*, ssh-keygen signs the entry with it (#72): a private key file, or the
-    public half of a key held in the ssh-agent. The key stays with ssh-keygen.
+    public half of a key held in the ssh-agent. The key stays with ssh-keygen. Four
+    eyes then also refuses an approval signed with the key the request was signed
+    with, and, with *signers*, one whose verified signer is the requester's, whatever
+    names were typed.
 
     Returns the file written and the entry added. Nothing already in the file is
     changed: an entry is only ever appended.
@@ -466,6 +497,8 @@ def sign(
     )
     if key is not None:
         entry = replace(entry, signature=signing.sign(entry.message(), key))
+        if state == "approved" and four_eyes:
+            _four_eyes_by_key(current.for_record(payload), entry, signers, Path(record).name)
     entries = [*current.entries, entry]
     path.write_text(
         json.dumps(
@@ -496,6 +529,37 @@ def sign(
     return path, entry
 
 
-def standing_of(payload: Mapping[str, Any], signoff_path: str | Path) -> Standing:
+def _four_eyes_by_key(
+    own: Sequence[Entry], approval: Entry, signers: Signers | None, name: str
+) -> None:
+    """Refuse an approval signed by whoever signed the request for it (#72): by the
+    same key, or by keys the allowed-signers file gives the same identity."""
+    request = preparer(own)
+    if request is None or request.signature is None or approval.signature is None:
+        return
+    same = request.signature.fingerprint == approval.signature.fingerprint
+    if not same and signers is not None and signers.allowed:
+        asked, given = signers.check(request), signers.check(approval)
+        same = asked.state == given.state == signing.VERIFIED and asked.signer == given.signer
+    if same:
+        raise UsageError(
+            f"the request to sign off this version of {name} was signed with the same "
+            f"signer's key as this approval, so it cannot be approved by them: four eyes "
+            f"asks for a second person, whatever name is typed. Have someone else approve "
+            f"it with their own key, or set `signoff: {{four_eyes: false}}` in qedro.yaml "
+            f"where one person does both."
+        )
+
+
+def standing_of(
+    payload: Mapping[str, Any], signoff_path: str | Path, signers: Signers | None = None
+) -> Standing:
     """Where the record in *payload* stands against a sign-off file."""
-    return load(signoff_path).standing(payload)
+    return load(signoff_path).standing(payload, signers)
+
+
+def checked_json(check: signing.Verification | None) -> dict[str, str | None] | None:
+    """What checking an entry's signature found, for the JSON: `null` for no entry."""
+    if check is None:
+        return None
+    return {"state": check.state, "signer": check.signer or None, "reason": check.reason or None}

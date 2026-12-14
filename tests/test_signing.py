@@ -208,3 +208,125 @@ def test_qedro_sign_key_signs_the_entry_and_says_with_which_key(tmp_path, keys, 
     [entry] = entries(record)
     assert entry.signature is not None
     assert f"signed with {entry.signature.fingerprint}" in capsys.readouterr().out
+
+
+def approved_with_keys(tmp_path, keys, *, prepared_key="max", approving_key="erika",
+                       four_eyes=True, signers=None):  # fmt: skip
+    record = written(tmp_path)
+    signoff.sign(record, state="for sign-off", by="Max Mustermann", at=AT, key=keys[prepared_key])
+    signoff.sign(record, state="approved", by="Erika Mustermann", at=AT,
+                 key=keys[approving_key], four_eyes=four_eyes, signers=signers)  # fmt: skip
+    return record
+
+
+def both_allowed(keys, erika="erika@acme.example", max_="max@acme.example"):
+    return signoff.Signers(
+        allowed(keys["dir"], (erika, keys["erika"], ""), (max_, keys["max"], ""))
+    )
+
+
+def standing(record, signers=None):
+    return signoff.standing_of(signoff.read_record(record), signoff.sidecar(record), signers)
+
+
+class TestShowingWhatWasChecked:
+    def test_an_approval_says_its_signature_verified_and_for_whom(self, tmp_path, keys):
+        record = approved_with_keys(tmp_path, keys)
+        line = standing(record, both_allowed(keys)).describe()
+        assert line.startswith("approved by Erika Mustermann on 2026-12-05")
+        assert "signature verified for erika@acme.example" in line
+
+    def test_a_published_record_says_what_its_approval_s_signature_found(self, tmp_path, keys):
+        record = approved_with_keys(tmp_path, keys)
+        signoff.sign(record, state="published", by="Erika Mustermann", at=AT, key=keys["erika"])
+        line = standing(record, both_allowed(keys)).describe()
+        assert line.count("signature verified for erika@acme.example") == 2
+
+    def test_an_unsigned_file_with_nothing_to_check_against_reads_as_before(self, tmp_path):
+        record = written(tmp_path)
+        signoff.sign(record, state="for sign-off", by="Max Mustermann", at=AT)
+        signoff.sign(record, state="approved", by="Erika Mustermann", at=AT)
+        before = standing(record).describe()
+        assert "signature" not in before and "key" not in before
+        assert standing(record, signoff.Signers()).describe() == before
+
+    def test_an_unsigned_entry_says_so_once_an_allowed_signers_file_is_set(self, tmp_path, keys):
+        record = written(tmp_path)
+        signoff.sign(record, state="for sign-off", by="Max Mustermann", at=AT)
+        assert "not signed with a key" in standing(record, both_allowed(keys)).describe()
+
+    def test_an_entry_edited_in_the_file_says_it_does_not_verify(self, tmp_path, keys):
+        record = approved_with_keys(tmp_path, keys)
+        sidecar = signoff.sidecar(record)
+        raw = json.loads(sidecar.read_text())
+        raw["entries"][1]["note"] = "added afterwards"
+        sidecar.write_text(json.dumps(raw))
+        line = standing(record, both_allowed(keys)).describe()
+        assert "signature does not verify" in line
+
+    def test_the_json_says_what_each_entry_s_signature_found(self, tmp_path, keys):
+        from qedro import render
+
+        from .test_render import PROJECTIONS
+
+        record = approved_with_keys(tmp_path, keys)
+        document = PROJECTIONS["ropa"]()
+        document.signoff = standing(record, both_allowed(keys))
+        block = json.loads(render.json(document))["signoff"]
+        assert block["approved_signature"] == {
+            "state": "verified", "signer": "erika@acme.example", "reason": None
+        }  # fmt: skip
+        assert block["prepared_signature"]["signer"] == "max@acme.example"
+        assert block["signature"]["state"] == "verified"
+
+
+class TestFourEyesByKey:
+    def test_an_approval_signed_with_the_requester_s_key_is_refused_whatever_name_is_typed(
+        self, tmp_path, keys
+    ):
+        with pytest.raises(UsageError, match="signed with the same signer's key"):
+            approved_with_keys(tmp_path, keys, approving_key="max")
+        assert len(entries(tmp_path / "record.json")) == 1
+
+    def test_two_keys_one_signer_are_one_person(self, tmp_path, keys):
+        # Max's second key, listed under his identity: still Max.
+        keys["max2"] = keypair(keys["dir"], "max2")
+        signers = signoff.Signers(
+            allowed(keys["dir"], ("max@acme.example", keys["max"], ""),
+                    ("max@acme.example", keys["max2"], ""))
+        )  # fmt: skip
+        with pytest.raises(UsageError, match="four eyes asks for a second person"):
+            approved_with_keys(tmp_path, keys, approving_key="max2", signers=signers)
+
+    def test_with_four_eyes_off_one_signer_may_do_both_and_the_record_says_so(self, tmp_path, keys):
+        record = approved_with_keys(tmp_path, keys, approving_key="max", four_eyes=False)
+        found = standing(record, both_allowed(keys))
+        assert found.second_person is False
+        assert "with no second person" in found.describe()
+
+    def test_verified_signers_decide_a_second_person_over_typed_names(self, tmp_path, keys):
+        record = approved_with_keys(tmp_path, keys)
+        # Typed names differ and the keys are two people's: a second person.
+        assert standing(record, both_allowed(keys)).second_person is True
+        # One identity for both keys: the same person, although the names differ.
+        same = signoff.Signers(
+            allowed(keys["dir"], ("pat@acme.example", keys["erika"], ""),
+                    ("pat@acme.example", keys["max"], ""))
+        )  # fmt: skip
+        assert standing(record, same).second_person is False
+
+
+def test_qedro_status_says_what_each_signature_found_in_text_and_json(tmp_path, keys, capsys):
+    from qedro.__main__ import main
+
+    records = tmp_path / "records"
+    records.mkdir()
+    approved_with_keys(records, keys)
+    both_allowed(keys)
+    config = tmp_path / "qedro.yaml"
+    config.write_text(f"signoff: {{allowed_signers: {keys['dir'] / 'allowed_signers'}}}\n")
+    assert main(["status", str(records), "--config", str(config)]) == 0
+    assert "signature verified for erika@acme.example" in capsys.readouterr().out
+    assert main(["status", str(records), "--config", str(config), "--format", "json"]) == 0
+    [row] = json.loads(capsys.readouterr().out)["records"]
+    assert row["signoff"]["approved_signature"]["state"] == "verified"

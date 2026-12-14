@@ -32,7 +32,7 @@ from datetime import datetime
 from functools import singledispatch
 from typing import Any
 
-from . import TOMBSTONE, __version__, explain, words
+from . import TOMBSTONE, __version__, explain, signoff, words
 from . import compare as compare_module
 from . import deployer as deployer_module
 from . import erasure as erasure_module
@@ -466,9 +466,15 @@ def _dumps(payload: dict[str, object], record: object, indent: int) -> str:
             "approved_by": standing.approved.by if standing.approved else None,
             # Who sent this version for sign-off, and whether its approver was
             # someone else: `null` until approved, `false` when one person did
-            # both (#47). Names as typed with `--as`, not authenticated.
+            # both (#47). Names as typed with `--as`; the signatures below say
+            # whether a key stands behind them (#72).
             "prepared_by": standing.prepared.by if standing.prepared else None,
             "second_person": standing.second_person,
+            # What checking each entry's signature found: verified with its signer,
+            # does not verify with a reason, unsigned, or not checked (#72).
+            "signature": signoff.checked_json(standing.latest_check),
+            "approved_signature": signoff.checked_json(standing.approved_check),
+            "prepared_signature": signoff.checked_json(standing.prepared_check),
             "earlier_version_signed": standing.earlier is not None,
             "describe": standing.describe(),
             "caveat": standing.CAVEAT,

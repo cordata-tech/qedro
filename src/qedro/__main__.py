@@ -212,7 +212,14 @@ def _ropa(
             since=since,
             until=until,
         )
-        return _emit(view_record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
+        return _emit(
+            view_record,
+            fmt=fmt,
+            out=out,
+            symbol=symbol,
+            signoff_path=signoff_path,
+            signers=_signers(settings),
+        )
 
     return _emit(
         record,
@@ -220,6 +227,7 @@ def _ropa(
         out=out,
         symbol=symbol,
         signoff_path=signoff_path,
+        signers=_signers(settings),
         explain_values=explain_values,
     )
 
@@ -254,7 +262,14 @@ def _quality(
             print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1
 
-    return _emit(record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
+    return _emit(
+        record,
+        fmt=fmt,
+        out=out,
+        symbol=symbol,
+        signoff_path=signoff_path,
+        signers=_signers(settings),
+    )
 
 
 def _provenance(
@@ -301,7 +316,14 @@ def _provenance(
         until=until,
         depth=depth,
     )
-    return _emit(record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
+    return _emit(
+        record,
+        fmt=fmt,
+        out=out,
+        symbol=symbol,
+        signoff_path=signoff_path,
+        signers=_signers(settings),
+    )
 
 
 def _erasure(
@@ -359,7 +381,14 @@ def _erasure(
         tables=tables,
         histories=histories,
     )
-    return _emit(record, fmt=fmt, out=out, symbol=symbol, signoff_path=signoff_path)
+    return _emit(
+        record,
+        fmt=fmt,
+        out=out,
+        symbol=symbol,
+        signoff_path=signoff_path,
+        signers=_signers(settings),
+    )
 
 
 def _format(fmt: str | None, out: str | None) -> str:
@@ -468,6 +497,11 @@ def _demo(target: str) -> int:
     return 0
 
 
+def _signers(settings: config_module.Config) -> signoff.Signers:
+    """The files qedro.yaml names for checking signed sign-off entries (#72)."""
+    return signoff.Signers(settings.allowed_signers or None, settings.revoked_signers or None)
+
+
 def _sign(
     record: str,
     *,
@@ -488,8 +522,9 @@ def _sign(
         note=note,
         four_eyes=settings.four_eyes,
         key=key,
+        signers=_signers(settings),
     )
-    standing = signoff.load(path).standing(signoff.read_record(record))
+    standing = signoff.load(path).standing(signoff.read_record(record), _signers(settings))
     print(
         f"  {Path(record).name}: {standing.describe() if state == 'approved' else entry.describe()}"
     )
@@ -499,17 +534,19 @@ def _sign(
     return 0
 
 
-def _status(directory: str) -> int:
+def _status(directory: str, config_path: str | None = None) -> int:
     """Every record under *directory* and where its sign-off stands (#40).
 
     Read from the files alone: each record's JSON, hashed as `qedro sign` hashes
-    it, against the sign-off file beside it. A JSON file that is not a record
+    it, against the sign-off file beside it, with each signed entry checked against
+    the allowed-signers file qedro.yaml names (#72). A JSON file that is not a record
     qedro wrote is counted rather than listed, as a directory read counts what
     it passed over.
     """
     root = Path(directory)
     if not root.is_dir():
         raise UsageError(f"no directory at {directory}")
+    signers = _signers(config_module.load(config_module.find(config_path)))
     rows: list[tuple[str, str, str, str]] = []
     states: Counter[str] = Counter()
     passed_over = 0
@@ -529,7 +566,7 @@ def _status(directory: str) -> int:
             # A comparison is a record qedro wrote but not one anybody signs.
             passed_over += 1
             continue
-        standing = signoff.load(signoff.sidecar(path)).standing(payload)
+        standing = signoff.load(signoff.sidecar(path)).standing(payload, signers)
         states[standing.state] += 1
         if standing.second_person is False:
             alone += 1
@@ -606,6 +643,7 @@ def _currency(
     root = Path(directory)
     if not root.is_dir():
         raise UsageError(f"no directory at {directory}")
+    signers = _signers(config_module.load(config_module.find(config_path)))
     listed: list[tuple[Path, str, dict, signoff.Standing]] = []
     other = 0
     # Every document in the directory, whatever its kind, and every JSON file
@@ -643,7 +681,7 @@ def _currency(
             # with; the others are counted so the summary does not undersell.
             other += 1
             continue
-        standing = signoff.load(signoff.sidecar(path)).standing(payload)
+        standing = signoff.load(signoff.sidecar(path)).standing(payload, signers)
         listed.append((path, str(path.relative_to(root)), dict(payload), standing))
     signed = [row for row in listed if source and row[3].state in SIGNED]
 
@@ -734,6 +772,10 @@ def _currency(
                         "approved_by": standing.approved.by if standing.approved else None,
                         # `null` until approved; false when one person did both (#47).
                         "second_person": standing.second_person,
+                        # What checking each entry's signature found (#72).
+                        "signature": signoff.checked_json(standing.latest_check),
+                        "approved_signature": signoff.checked_json(standing.approved_check),
+                        "prepared_signature": signoff.checked_json(standing.prepared_check),
                     },
                     "check": staleness.check_json(results[origin][0])
                     if origin in results
@@ -852,6 +894,7 @@ def _emit(
     symbol: bool,
     signoff_path: str | None = None,
     explain_values: bool = False,
+    signers: signoff.Signers | None = None,
 ) -> int:
     """Render and deliver, the same way for every projection."""
     if signoff_path:
@@ -860,7 +903,7 @@ def _emit(
         if not Path(signoff_path).is_file():
             raise UsageError(f"no sign-off file at {signoff_path}")
         payload = json.loads(render.FORMATS["json"](record))
-        record.signoff = signoff.standing_of(payload, signoff_path)
+        record.signoff = signoff.standing_of(payload, signoff_path, signers)
     renderer = render.FORMATS[fmt]
     rendered = renderer(record, symbol=symbol) if fmt == "text" else renderer(record)
     # On request only in text and Markdown, which a person reads top to bottom
@@ -1232,7 +1275,11 @@ def main(argv: list[str] | None = None) -> int:
         help="also build a fresh record from this lineage source and say, for each activity "
         "of every signed Art. 30 record, whether it is up to date, stale, new or blocked",
     )
-    status_cmd.add_argument("--config", help="qedro.yaml for the fresh run")
+    status_cmd.add_argument(
+        "--config",
+        help="qedro.yaml: for the fresh run, and for `signoff: allowed_signers`, which signed "
+        "sign-off entries are checked against",
+    )
     status_cmd.add_argument("--vocabulary", help="a vocabulary document for the fresh run")
     status_cmd.add_argument(
         "--activities", metavar="PATH", help="declared activities for the fresh run"
@@ -1351,8 +1398,10 @@ def main(argv: list[str] | None = None) -> int:
                     out=args.out,
                 )
             if args.fmt == "json":
-                return _currency(args.directory, source=None, fmt="json", out=args.out)
-            return _status(args.directory)
+                return _currency(
+                    args.directory, source=None, config_path=args.config, fmt="json", out=args.out
+                )
+            return _status(args.directory, config_path=args.config)
         if args.command == "diff":
             return _diff(args.before, args.after, fmt=args.fmt, out=args.out)
         if args.command == "ropa":
