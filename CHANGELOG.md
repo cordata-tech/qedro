@@ -8,13 +8,24 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.45.0 — 2026-12-14
+
+BigQuery: an erasure there is withheld while time travel may still hold what was erased,
+and the work BigQuery runs itself, read through warehouse-lineage 0.3.0, is tested beside
+`dbt-ol`'s events.
+
 - **An erasure over BigQuery is withheld for time travel** (#95). BigQuery keeps a
   table's changed or deleted data readable for two to seven days, as its dataset or
   project sets it, then seven days in fail-safe, and no event says the window. qedro
   counted a BigQuery table as keeping no earlier versions, so a record could earn the
   mark while the erased rows could still be read back; it now counts every table keyed
   `bigquery/…` as keeping them, says it assumed so, and names the format `bigquery` in
-  the JSON's `scope.history`. A view is left out, as before.
+  the JSON's `scope.history`. A view is left out, as before. A record over BigQuery that
+  earned the mark now withholds it, and a sign-off on it reopens, since the verdict is
+  among what a sign-off covers.
+- `docs/compatibility.md` has a row for BigQuery's own history through warehouse-lineage
+  0.3.0, from a capture of `INFORMATION_SCHEMA.JOBS` beside `dbt-ol`'s events with two
+  scheduled queries and a `DELETE`, in `tests/fixtures/bigquery-sql-warehouse` (#76).
 - `docs/compatibility.md` and `docs/pilot.md` say that qedro cannot read lineage back
   from Datadog, which documents no API for it, and show how a team that sends its events
   there keeps a copy qedro reads with a composite transport (#68).

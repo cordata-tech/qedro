@@ -329,8 +329,9 @@ and each output names them rather than filling them in:
   changed or deleted data readable for its dataset's or project's time-travel window,
   seven days unless set shorter, down to two, and deleted data seven days more in
   fail-safe, which only Google can recover. No event says the window, so qedro counts
-  every BigQuery table as keeping earlier versions and withholds the mark (#95); once
-  the window has passed since the erasure, the rows can no longer be read back.
+  every BigQuery table as keeping earlier versions and, since 0.45.0, withholds the
+  mark (#95); once the window has passed since the erasure, the rows can no longer be
+  read back.
 
 ## Telling us how it went
 
