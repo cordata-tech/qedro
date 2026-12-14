@@ -39,11 +39,12 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import signing
 from .errors import UsageError
 
 #: The states, in order. `draft` is where every version of a record starts.
@@ -145,6 +146,19 @@ class Entry:
     note: str = ""
     #: The `COVERED` version the hash was made under; 1 hashed the whole record.
     coverage: int = 1
+    #: Made by the approver's own SSH key over the fields above (#72), or none.
+    signature: signing.Signature | None = None
+
+    def message(self) -> bytes:
+        """What the signature is made over: this entry's own fields."""
+        return signing.message(
+            record_sha256=self.record_sha256,
+            state=self.state,
+            by=self.by,
+            at=self.at,
+            note=self.note,
+            coverage=self.coverage,
+        )
 
     def describe(self, aside: str = "") -> str:
         """One line for this entry; *aside* goes after the date and before the note."""
@@ -158,6 +172,25 @@ class Entry:
 
     def covers(self, payload: Mapping[str, Any]) -> bool:
         return self.record_sha256 == digest(payload, coverage=self.coverage)
+
+
+@dataclass(frozen=True)
+class Signers:
+    """What an entry's signature is checked against (#72): an allowed-signers file in
+    OpenSSH's format, and a revocation list, as `signoff:` in qedro.yaml names them.
+    With neither set, a signed entry is reported as not checked, never as verified."""
+
+    allowed: str | Path | None = None
+    revoked: str | Path | None = None
+
+    def check(self, entry: Entry) -> signing.Verification:
+        return signing.verify(
+            entry.message(),
+            entry.signature,
+            at=entry.at,
+            allowed_signers=self.allowed,
+            revoked=self.revoked,
+        )
 
 
 @dataclass(frozen=True)
@@ -365,6 +398,9 @@ def load(path: str | Path) -> SignOff:
                 at=datetime.fromisoformat(e["at"]),
                 note=e.get("note", ""),
                 coverage=int(e.get("coverage", 1)),
+                signature=(
+                    signing.Signature.from_json(e["signature"]) if "signature" in e else None
+                ),
             )
             for e in raw["entries"]
         )
@@ -383,12 +419,16 @@ def sign(
     at: datetime,
     note: str = "",
     four_eyes: bool = True,
+    key: str | Path | None = None,
 ) -> tuple[Path, Entry]:
     """Add one entry to a record's sign-off file, after checking the step is allowed.
 
     With *four_eyes*, the default (#47), the person who sent a version for
     sign-off cannot approve it; `signoff: {four_eyes: false}` in qedro.yaml is
     for a team where one person does both, and the sign-off then says so.
+
+    With *key*, ssh-keygen signs the entry with it (#72): a private key file, or the
+    public half of a key held in the ssh-agent. The key stays with ssh-keygen.
 
     Returns the file written and the entry added. Nothing already in the file is
     changed: an entry is only ever appended.
@@ -424,6 +464,8 @@ def sign(
         note=note.strip(),
         coverage=COVERAGE,
     )
+    if key is not None:
+        entry = replace(entry, signature=signing.sign(entry.message(), key))
     entries = [*current.entries, entry]
     path.write_text(
         json.dumps(
@@ -440,6 +482,7 @@ def sign(
                         "by": e.by,
                         "at": e.at.isoformat(),
                         **({"note": e.note} if e.note else {}),
+                        **({"signature": e.signature.to_json()} if e.signature else {}),
                     }
                     for e in entries
                 ],

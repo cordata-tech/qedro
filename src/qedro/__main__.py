@@ -468,9 +468,17 @@ def _demo(target: str) -> int:
     return 0
 
 
-def _sign(record: str, *, state: str, by: str, note: str, config_path: str | None = None) -> int:
+def _sign(
+    record: str,
+    *,
+    state: str,
+    by: str,
+    note: str,
+    config_path: str | None = None,
+    key: str | None = None,
+) -> int:
     """Add one sign-off entry beside a record's JSON (#40), with four eyes as
-    qedro.yaml sets it (#47)."""
+    qedro.yaml sets it (#47), signed with *key* when one is given (#72)."""
     settings = config_module.load(config_module.find(config_path))
     path, entry = signoff.sign(
         record,
@@ -479,11 +487,14 @@ def _sign(record: str, *, state: str, by: str, note: str, config_path: str | Non
         at=datetime.now(UTC).replace(microsecond=0),
         note=note,
         four_eyes=settings.four_eyes,
+        key=key,
     )
     standing = signoff.load(path).standing(signoff.read_record(record))
     print(
         f"  {Path(record).name}: {standing.describe() if state == 'approved' else entry.describe()}"
     )
+    if entry.signature is not None:
+        print(f"  signed with {entry.signature.fingerprint}")
     print(f"  wrote {path}")
     return 0
 
@@ -1193,6 +1204,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     sign_cmd.add_argument("--note", default="", help="a sentence kept with the entry")
     sign_cmd.add_argument(
+        "--key",
+        help="sign the entry with this SSH key, through ssh-keygen: a private key file, or "
+        "the public half of a key in your ssh-agent. The key stays with ssh-keygen; "
+        "`signoff: allowed_signers` in qedro.yaml names the file it is checked against",
+    )
+    sign_cmd.add_argument(
         "--config",
         help="qedro.yaml, for `signoff: {four_eyes: false}`. Defaults to one beside the working "
         "directory; without one, four eyes is on",
@@ -1304,7 +1321,12 @@ def main(argv: list[str] | None = None) -> int:
             return _demo(args.directory)
         if args.command == "sign":
             return _sign(
-                args.record, state=args.state, by=args.by, note=args.note, config_path=args.config
+                args.record,
+                state=args.state,
+                by=args.by,
+                note=args.note,
+                config_path=args.config,
+                key=args.key,
             )
         if args.command == "status":
             if args.regenerate and not args.against:

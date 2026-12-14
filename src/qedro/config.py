@@ -134,6 +134,11 @@ class Config:
     #: Whether the person who sends a version for sign-off may also approve it
     #: (#47). On unless `signoff: {four_eyes: false}` says one person does both.
     four_eyes: bool = True
+    #: The allowed-signers file a signed sign-off entry is checked against, and the
+    #: revocation list beside it (#72), as `signoff:` names them, relative to this
+    #: file. Empty when not set: a signed entry is then reported as not checked.
+    allowed_signers: str = ""
+    revoked_signers: str = ""
     #: Labels for integrations and namespace schemes, merged over
     #: `stack.LABELS`. A label says what the events already named; it never
     #: supplies a platform the events did not.
@@ -247,6 +252,8 @@ def _build(
         vocabulary=_str(raw.get("vocabulary")),
         references=_str(raw.get("references")),
         four_eyes=_four_eyes(raw.get("signoff"), origin),
+        allowed_signers=_signoff_file(raw.get("signoff"), "allowed_signers", origin),
+        revoked_signers=_signoff_file(raw.get("signoff"), "revoked", origin),
         platforms=(platforms := _platforms(raw.get("platforms"), origin))[0],
         platform_kinds=platforms[1],
         origin=origin,
@@ -395,10 +402,25 @@ def _four_eyes(raw: Any, origin: str) -> bool:
         return True
     if not isinstance(raw, Mapping):
         raise ConfigError(f"`signoff` in {origin} should be a mapping, such as {{four_eyes: true}}")
-    unknown = sorted(set(raw) - {"four_eyes"})
+    unknown = sorted(set(raw) - {"four_eyes", "allowed_signers", "revoked"})
     if unknown:
         raise ConfigError(f"`signoff` in {origin} has unknown keys: {', '.join(unknown)}")
     value = raw.get("four_eyes", True)
     if not isinstance(value, bool):
         raise ConfigError(f"`signoff: four_eyes` in {origin} should be true or false")
     return value
+
+
+def _signoff_file(raw: Any, key: str, origin: str) -> str:
+    """`signoff: {allowed_signers: …}` or `{revoked: …}` (#72): a path, relative to
+    the qedro.yaml naming it. Whether the file exists is reported where an entry is
+    checked, so a record still reads when it is missing."""
+    if not isinstance(raw, Mapping) or raw.get(key) is None:
+        return ""
+    value = raw[key]
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"`signoff: {key}` in {origin} should be the path of a file")
+    path = Path(value.strip()).expanduser()
+    if not path.is_absolute() and origin and Path(origin).is_file():
+        path = Path(origin).parent / path
+    return str(path)
