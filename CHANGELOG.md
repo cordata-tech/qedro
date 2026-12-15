@@ -8,6 +8,25 @@ before `1.0`.
 
 ## Unreleased
 
+- **A sign-off entry can be signed with the signer's own SSH key** (#72). `qedro sign
+  --key` has OpenSSH's `ssh-keygen` sign the entry's own fields, with a private key file
+  or a key held in the ssh-agent; the key never passes through qedro. `signoff:
+  allowed_signers` and `revoked` in `qedro.yaml` name an allowed-signers file in
+  OpenSSH's format and a revocation list, and every format that shows a sign-off, and
+  `qedro status`, then says for each entry whether its signature is verified, naming the
+  signer, does not verify, with the reason, or was not checked. The JSON's `signoff`
+  block, and each record in `qedro status --format json`, gain `signature`,
+  `approved_signature` and `prepared_signature`. An entry is checked as of its own time,
+  so retiring a key leaves earlier approvals standing, while a revoked key fails for
+  every entry. Four eyes goes by key where entries are signed: an approval signed with
+  the requester's key, or a key the allowed-signers file gives the requester's identity,
+  is refused whatever names were typed. What a sign-off covers is unchanged, so no
+  approval reopens, and a sign-off file without signatures reads as before.
+- `qedro status` without `--against` now reads `qedro.yaml`, from `--config` or the
+  working directory, as the other commands do, to find the allowed-signers file.
+- qedro may now run a second program besides `git`: `ssh-keygen`, for `--key` and for
+  checking signatures. Neither is required; `SECURITY.md` says what each is run for.
+
 ## 0.45.0 — 2026-12-14
 
 BigQuery: an erasure there is withheld while time travel may still hold what was erased,

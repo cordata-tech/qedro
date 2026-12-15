@@ -107,13 +107,75 @@ prepared it*, and `qedro status` counts such approvals, in its text and as
 same way, so one where a single person did both is counted rather than hidden.
 
 What this can prove is limited by where the names come from. `--as` is whatever the
-person running the command types, so four eyes here catches a mistake — the preparer
-approving their own record out of habit — and does not stop someone typing a
-colleague's name. The signed Git commit that added an entry identifies its signer by
-key, and an identity provider would identify them by login; either could stand behind
-these names later, and which one is a question for
-[#19](https://github.com/cordata-tech/qedro/issues/19). Until then the sign-off file's
-Git history, with signed commits, is the stronger record of who did what.
+person running the command types, so four eyes on names alone catches a mistake — the
+preparer approving their own record out of habit — and does not stop someone typing a
+colleague's name. Signing each entry with the signer's own key, below, closes that gap;
+an identity provider that identifies people by login is a separate question, for
+[#19](https://github.com/cordata-tech/qedro/issues/19).
+
+### Signing each entry with your own key
+
+`qedro sign --key` has OpenSSH's `ssh-keygen` sign the entry, so the sign-off file
+carries a signature only the holder of the key could make, which anyone can check
+without Git or a forge (#72):
+
+```console
+$ qedro sign record.json --as "Erika Mustermann" --state approved --key ~/.ssh/id_ed25519.pub
+  record.json: approved by Erika Mustermann on 2026-12-15, prepared by Max Mustermann on 2026-12-15; signature verified for erika@acme.example
+  signed with SHA256:…
+```
+
+`--key` takes a private key file, or the public half of a key held in your ssh-agent, as
+`git` takes one for signing commits. The key stays with ssh-keygen and the agent: qedro
+hands ssh-keygen the entry and keeps the signature it returns, with the key's
+fingerprint. The signature is made over the entry's own fields — the record's hash,
+the state, the name, the time, the note and the coverage — in the namespace
+`qedro-signoff`, so editing any of them afterwards breaks it, and a signature made with
+the same key for a Git commit cannot pass for a sign-off. What the record states is
+covered through its hash, as for an unsigned entry, so signing reopens no approval.
+
+Signatures are checked against an *allowed-signers* file in OpenSSH's own format, the
+one `git` uses for SSH signatures, which maps each person's identity to the keys that may
+sign for them, and against a revocation list. `qedro.yaml` names both, relative to
+itself:
+
+```yaml
+signoff:
+  allowed_signers: keys/allowed_signers
+  revoked: keys/revoked
+```
+
+```text
+# keys/allowed_signers
+erika@acme.example namespaces="qedro-signoff" ssh-ed25519 AAAAC3Nza…
+max@acme.example namespaces="qedro-signoff",valid-before="20270101" ssh-ed25519 AAAAC3Nza…
+```
+
+Every format that shows a sign-off, and `qedro status`, then says for each entry
+whether its signature is *verified*, naming the identity the file gives the key, *does
+not verify*, with ssh-keygen's reason, or was *not checked*, because ssh-keygen is not
+installed or no allowed-signers file is set; the JSON carries `signature`,
+`approved_signature` and `prepared_signature`, each with `state`, `signer` and `reason`.
+An entry with no signature says *not signed with a key* once a file is set. A signature
+that does not verify is reported and never stops a record being shown: a sign-off is a
+person's acceptance, not evidence, whether it is signed or not.
+
+**Four eyes goes by key** where the entries are signed. `qedro sign --state approved`
+refuses an approval signed with the key the request for sign-off was signed with, and,
+with an allowed-signers file, one signed by a key the file gives the requester's
+identity, whatever names were typed. Where both entries verify, *second person* compares
+the verified signers rather than the typed names.
+
+**Retiring a key is not revoking it.** Each entry is checked as of its own time, so a key
+retired with `valid-before` in the allowed-signers file still verifies the approvals made
+before that date, and a person who leaves does not reopen their approvals. A key listed in
+the revocation file, OpenSSH's KRL or a file of public keys, fails for every entry it
+signed, before and after; use it for a key that may be in someone else's hands.
+
+Checking as of the entry's own time trusts the time written in the entry, so a retired
+key that is still held could sign an entry dated before its retirement. The signed Git
+commit that added the entry is the check on when it was added, and with signed entries
+and signed commits the sign-off file's history says both who approved and when.
 
 ### Whether a signed record still describes what runs
 

@@ -47,6 +47,17 @@ the bucket where it is before reading it.
 only network traffic is reading from the source address you passed, and for a
 bucket whatever the cloud's credential chain does to obtain credentials.
 
+**Two programs it may run, and neither is required.** Where it finds them, qedro runs
+`git`, to read when a line of `qedro.yaml` last changed, in that file's own repository and
+with the settings that would let a repository run a program of its own switched off
+(`src/qedro/history.py`), and OpenSSH's `ssh-keygen`, to sign a sign-off entry with
+`qedro sign --key` and to check signed entries against the allowed-signers file
+`qedro.yaml` names (`src/qedro/signing.py`, #72). qedro hands neither a credential:
+`ssh-keygen` signs with a key file you name or a key in your ssh-agent, and the key never
+passes through qedro. Without `git` the history is reported as not available; without
+`ssh-keygen`, `--key` is refused with a sentence and a signature is reported as not
+checked, never as failing.
+
 **User documents are parsed, never executed.** `qedro.yaml` and vocabulary
 documents go through `yaml.safe_load` or `tomllib`, so nothing in a config file
 can construct a Python object.
