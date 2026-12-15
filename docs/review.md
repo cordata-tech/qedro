@@ -177,6 +177,66 @@ key that is still held could sign an entry dated before its retirement. The sign
 commit that added the entry is the check on when it was added, and with signed entries
 and signed commits the sign-off file's history says both who approved and when.
 
+### Keeping what an approved record was built from
+
+A sign-off names the hash of what the record states, which shows the record has not
+changed since, but lineage backends expire old events, so a year later the record could
+not be built again as it stood. `qedro sign --state approved --freeze SOURCE` keeps
+what it was built from beside it
+([#53](https://github.com/cordata-tech/qedro/issues/53)):
+
+```console
+$ qedro sign record.json --as "Erika Mustermann" --state approved --config qedro.yaml \
+    --freeze ./lineage --activities activities.yaml
+  record.json: approved by Erika Mustermann on 2026-12-16, prepared by Max Mustermann on 2026-12-16
+  froze 218 events and 2 input files it was built from in record.snapshots/b5f47d6347675e62
+  wrote record.signoff.json
+```
+
+The freeze reads `SOURCE` again over the window the record states, builds the record
+again from those events with the same configuration, vocabulary, declared activities
+and tag exports, and goes ahead only when the rebuilt record states the same as the one
+being approved, by the hash a sign-off makes. When the backend has expired events or
+received late ones in the window, the freeze is refused, naming the activities that
+differ, and neither the approval nor a snapshot is written. Pass `--vocabulary`,
+`--activities` and `--tags` as they were given to `qedro ropa`; the configuration is
+found as `qedro ropa` finds it.
+
+The snapshot is a directory, `record.snapshots/<id>/`, holding the events as the
+source held them in `events.ndjson`, a copy of each document the build read, and
+`manifest.json`, which gives each file's SHA-256, the source as it was named, and the
+window. The approval's entry in the sign-off file names the manifest and its SHA-256,
+and an entry signed with `--key` signs that hash too, so a snapshot changed afterwards
+no longer matches its approval.
+
+`qedro reproduce` builds the record again from the snapshot the latest freezing
+approval made, after checking every file in it against the manifest, and says whether
+the rebuilt record states what the approval covers:
+
+```console
+$ qedro reproduce record.json --out rebuilt.json
+  record.json: rebuilt from 218 events in record.snapshots/b5f47d6347675e62, it states what the approval by Erika Mustermann on 2026-12-16 covers
+```
+
+It exits 1 when the rebuilt record states something else, and names any file in the
+snapshot that changed since the freeze. *States the same* means the same hash over the
+fields a sign-off covers, not the same file byte for byte: a record also names the paths
+it read, in `scope.source` and in the file and line an explanation cites, and the
+rebuild reads the snapshot's copies. A read can also fall short in ways no event
+records: records that were not usable events, files it could not read, a read stopped at
+the event limit, a Kafka topic whose retention had deleted the start of the window. Each
+of those withholds the mark, so the manifest states them and a rebuild adds them to its
+own read, which gives it the same reasons.
+
+**A snapshot copies the events, and events can carry personal data** in their facets:
+dataset and column names, SQL, sometimes values. A snapshot is written only when the
+person approving asks for one, only beside the record, and its manifest lists every file
+in it. Decide where snapshots are kept, who can read them and for how long as you would
+for the lineage backend itself, and keep them out of a repository that is more widely
+readable than the backend. Only the Art. 30 record and its deployer view can be frozen
+so far; the other projections take arguments a record does not state, such as the
+dataset a provenance chain starts from.
+
 ### Whether a signed record still describes what runs
 
 A signed record describes the pipelines on the day it was signed. `qedro status

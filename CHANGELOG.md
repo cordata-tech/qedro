@@ -8,6 +8,19 @@ before `1.0`.
 
 ## Unreleased
 
+- **An approval can keep what the record was built from** (#53). `qedro sign --state
+  approved --freeze SOURCE` reads the source again over the record's window, builds the
+  Art. 30 record or its deployer view again with the same configuration, vocabulary,
+  declared activities and tag exports, and, when that states the same as the record being
+  approved, writes the events and a copy of each document to `record.snapshots/<id>/`
+  with a manifest of their SHA-256. When the source no longer gives the record, the
+  approval is refused, naming the activities that differ. The sign-off entry gains
+  `snapshot`, with the manifest's path and hash, and a signed entry signs the hash too;
+  entries without one, signed or not, verify as before. `qedro reproduce record.json`
+  builds the record again from the snapshot and says whether it states what the approval
+  covers, by the hash a sign-off makes, not byte for byte. Snapshots copy events, which
+  can carry personal data; `docs/review.md` says what to consider before keeping one.
+
 ## 0.46.0 — 2026-12-15
 
 A sign-off entry can carry the signer's own SSH signature, checked against an

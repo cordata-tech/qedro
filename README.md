@@ -34,8 +34,10 @@ record, the provenance of a published dataset, and what an erasure reached.*
 
 Around them: `qedro diff` compares two records, `qedro sign` records who prepared and
 who approved one, with four eyes, each entry optionally signed with the signer's own SSH
-key and checked against an allowed-signers file, and `qedro status --against` says
-whether a signed record still describes what runs ([docs/review.md](docs/review.md)).
+key and checked against an allowed-signers file, `qedro sign --freeze` keeps the events
+and documents an approved Art. 30 record was built from so `qedro reproduce` can build it
+again later, and `qedro status --against` says whether a signed record still describes
+what runs ([docs/review.md](docs/review.md)).
 The AI Act's deployer questions are a view of the Art. 30 record, `qedro ropa --view
 deployer`.
 

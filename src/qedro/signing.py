@@ -11,8 +11,9 @@ ssh-agent, so key material stays with ssh-keygen and the agent. qedro hands it t
 entry's own fields and keeps what it returns.
 
 **What is signed:** the entry's `record_sha256`, `state`, `by`, `at`, `note` and
-`coverage`, as canonical JSON, so an entry whose state or name was edited afterwards no
-longer verifies. The record itself is covered through `record_sha256`, under the
+`coverage`, and the hash of its snapshot's manifest when it froze one (#53), as
+canonical JSON, so an entry whose state or name was edited afterwards no longer
+verifies. The record itself is covered through `record_sha256`, under the
 `COVERED` list the entry was made with; signing changes neither.
 
 **Checked against an allowed-signers file** in OpenSSH's format, which maps each
@@ -105,9 +106,20 @@ class Verification:
 
 
 def message(
-    *, record_sha256: str, state: str, by: str, at: datetime, note: str, coverage: int
+    *,
+    record_sha256: str,
+    state: str,
+    by: str,
+    at: datetime,
+    note: str,
+    coverage: int,
+    snapshot: str | None = None,
 ) -> bytes:
-    """The bytes an entry's signature is made over: its own fields, canonical JSON."""
+    """The bytes an entry's signature is made over: its own fields, canonical JSON.
+
+    *snapshot*, the SHA-256 of the manifest of a snapshot frozen with the entry (#53),
+    is a field only when there is one, so an entry signed before snapshots existed
+    still verifies."""
     fields = {
         "record_sha256": record_sha256,
         "state": state,
@@ -115,6 +127,7 @@ def message(
         "at": at.isoformat(),
         "note": note,
         "coverage": coverage,
+        **({"snapshot": snapshot} if snapshot else {}),
     }
     return json.dumps(fields, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
 

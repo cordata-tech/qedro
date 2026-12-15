@@ -38,11 +38,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+import os
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from . import signing
 from .errors import UsageError
@@ -136,6 +137,29 @@ COVERED: Mapping[str, tuple[Path_, ...]] = {
 
 
 @dataclass(frozen=True)
+class Frozen:
+    """A snapshot an entry froze (#53): its manifest, as a path relative to the
+    sign-off file, and the manifest's SHA-256, which a signed entry signs."""
+
+    manifest: str
+    sha256: str
+
+    def to_json(self) -> dict[str, str]:
+        return {"manifest": self.manifest, "sha256": self.sha256}
+
+
+class Freezing(Protocol):
+    """A snapshot written aside and not yet kept, as `snapshot.freeze` stages one."""
+
+    sha256: str
+    manifest: Path
+
+    def keep(self) -> Path: ...
+
+    def discard(self) -> None: ...
+
+
+@dataclass(frozen=True)
 class Entry:
     """One change of state, for one version of the record."""
 
@@ -148,6 +172,8 @@ class Entry:
     coverage: int = 1
     #: Made by the approver's own SSH key over the fields above (#72), or none.
     signature: signing.Signature | None = None
+    #: What the record was built from, frozen with an approval (#53), or none.
+    snapshot: Frozen | None = None
 
     def message(self) -> bytes:
         """What the signature is made over: this entry's own fields."""
@@ -158,6 +184,7 @@ class Entry:
             at=self.at,
             note=self.note,
             coverage=self.coverage,
+            snapshot=self.snapshot.sha256 if self.snapshot else None,
         )
 
     def describe(self, aside: str = "") -> str:
@@ -428,6 +455,11 @@ def load(path: str | Path) -> SignOff:
                 signature=(
                     signing.Signature.from_json(e["signature"]) if "signature" in e else None
                 ),
+                snapshot=(
+                    Frozen(manifest=e["snapshot"]["manifest"], sha256=e["snapshot"]["sha256"])
+                    if "snapshot" in e
+                    else None
+                ),
             )
             for e in raw["entries"]
         )
@@ -448,6 +480,7 @@ def sign(
     four_eyes: bool = True,
     key: str | Path | None = None,
     signers: Signers | None = None,
+    freeze: Callable[[], Freezing] | None = None,
 ) -> tuple[Path, Entry]:
     """Add one entry to a record's sign-off file, after checking the step is allowed.
 
@@ -461,11 +494,19 @@ def sign(
     with, and, with *signers*, one whose verified signer is the requester's, whatever
     names were typed.
 
+    With *freeze*, an approval also keeps what the record was built from (#53):
+    *freeze* stages a snapshot, the entry names its manifest's hash, and the snapshot
+    is kept only once the entry is allowed and written.
+
     Returns the file written and the entry added. Nothing already in the file is
     changed: an entry is only ever appended.
     """
     if state not in STATES:
         raise UsageError(f"{state!r} is not a sign-off state. Use one of: {', '.join(STATES)}")
+    if freeze is not None and state != "approved":
+        raise UsageError(
+            "--freeze keeps what an approved record was built from; use it with --state approved"
+        )
     if not by.strip():
         raise UsageError("a sign-off needs a name — add --as 'Erika Mustermann'")
     payload = read_record(record)
@@ -487,18 +528,34 @@ def sign(
                 f"else approve it, or set `signoff: {{four_eyes: false}}` in qedro.yaml where "
                 f"one person does both."
             )
-    entry = Entry(
-        record_sha256=digest(payload),
-        state=state,
-        by=by.strip(),
-        at=at,
-        note=note.strip(),
-        coverage=COVERAGE,
-    )
-    if key is not None:
-        entry = replace(entry, signature=signing.sign(entry.message(), key))
-        if state == "approved" and four_eyes:
-            _four_eyes_by_key(current.for_record(payload), entry, signers, Path(record).name)
+    staged = freeze() if freeze is not None else None
+    try:
+        entry = Entry(
+            record_sha256=digest(payload),
+            state=state,
+            by=by.strip(),
+            at=at,
+            note=note.strip(),
+            coverage=COVERAGE,
+            snapshot=(
+                Frozen(
+                    manifest=Path(os.path.relpath(staged.manifest, path.parent)).as_posix(),
+                    sha256=staged.sha256,
+                )
+                if staged is not None
+                else None
+            ),
+        )
+        if key is not None:
+            entry = replace(entry, signature=signing.sign(entry.message(), key))
+            if state == "approved" and four_eyes:
+                _four_eyes_by_key(current.for_record(payload), entry, signers, Path(record).name)
+        if staged is not None:
+            staged.keep()
+    except BaseException:
+        if staged is not None:
+            staged.discard()
+        raise
     entries = [*current.entries, entry]
     path.write_text(
         json.dumps(
@@ -516,6 +573,7 @@ def sign(
                         "at": e.at.isoformat(),
                         **({"note": e.note} if e.note else {}),
                         **({"signature": e.signature.to_json()} if e.signature else {}),
+                        **({"snapshot": e.snapshot.to_json()} if e.snapshot else {}),
                     }
                     for e in entries
                 ],

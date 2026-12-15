@@ -13,6 +13,8 @@ in tests.
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
 import json
 import os
 import shlex
@@ -35,6 +37,7 @@ from . import (
     render,
     ropa,
     signoff,
+    snapshot,
     staleness,
     tablehistory,
     tablemetadata,
@@ -173,53 +176,28 @@ def _ropa(
     tags_paths: Sequence[str] = (),
 ) -> int:
     fmt = _format(fmt, out)
-    settings = config_module.load(config_module.find(config_path))
     # `--vocabulary` beats `vocabulary:` in the config, which beats the shipped
-    # default. The flag is what someone reaches for while trying one out.
-    words = vocabulary.load(vocabulary_path or settings.vocabulary or None)
-    # Read before the events too: a typo in a document that asserts a lawful
-    # basis should fail in the first millisecond, not after a long read.
-    declared_uses = declared.load(activities_path, vocabulary=words) if activities_path else ()
-    exported = tagexport.load(tags_paths)
+    # default. The flag is what someone reaches for while trying one out. Every
+    # document is read before the events, and the build is the one `qedro sign
+    # --freeze` and `qedro reproduce` make (#53).
+    loaded = snapshot.Inputs.found(
+        config=config_path, vocabulary=vocabulary_path, activities=activities_path, tags=tags_paths
+    ).load()
 
     events, report = read(source, since=since, until=until)
-    record = ropa.build(
-        events,
-        config=settings,
-        vocabulary=words,
-        report=report,
-        since=since,
-        until=until,
-        declared=declared_uses,
-        references=references_module.load(settings.references or None),
-        tags=exported,
-    )
+    record = loaded.build(events, report, since=since, until=until)
 
     if not record.activities and not report.clean:
         # Nothing projected and something wrong reading: a failure, not an
         # empty record that looks like an answer.
         for reason in report.reasons():
-            print(f"  {words.plain(reason)}", file=sys.stderr)
+            print(f"  {loaded.words.plain(reason)}", file=sys.stderr)
         return 1
 
     if view == "deployer":
         # Built from the Art. 30 record rather than from the events alone, so
         # the two views share purpose and legal basis instead of restating them.
-        view_record = deployer.build(
-            record,
-            events,
-            report=report,
-            since=since,
-            until=until,
-        )
-        return _emit(
-            view_record,
-            fmt=fmt,
-            out=out,
-            symbol=symbol,
-            signoff_path=signoff_path,
-            signers=_signers(settings),
-        )
+        record = deployer.build(record, events, report=report, since=since, until=until)
 
     return _emit(
         record,
@@ -227,8 +205,8 @@ def _ropa(
         out=out,
         symbol=symbol,
         signoff_path=signoff_path,
-        signers=_signers(settings),
-        explain_values=explain_values,
+        signers=_signers(loaded.settings),
+        explain_values=explain_values and view != "deployer",
     )
 
 
@@ -510,10 +488,31 @@ def _sign(
     note: str,
     config_path: str | None = None,
     key: str | None = None,
+    freeze: str | None = None,
+    vocabulary_path: str | None = None,
+    activities_path: str | None = None,
+    tags_paths: Sequence[str] = (),
 ) -> int:
     """Add one sign-off entry beside a record's JSON (#40), with four eyes as
-    qedro.yaml sets it (#47), signed with *key* when one is given (#72)."""
+    qedro.yaml sets it (#47), signed with *key* when one is given (#72), and with
+    what the record was built from frozen beside it when *freeze* names its source
+    (#53)."""
+    if freeze is None and (vocabulary_path or activities_path or tags_paths):
+        raise UsageError(
+            "--vocabulary, --activities and --tags say what to freeze with the record; "
+            "use them with --freeze SOURCE"
+        )
     settings = config_module.load(config_module.find(config_path))
+    staging = None
+    if freeze is not None:
+        inputs = snapshot.Inputs.found(
+            config=config_path,
+            vocabulary=vocabulary_path,
+            activities=activities_path,
+            tags=tags_paths,
+        )
+        staging = functools.partial(snapshot.freeze, record, freeze, inputs)
+
     path, entry = signoff.sign(
         record,
         state=state,
@@ -523,6 +522,7 @@ def _sign(
         four_eyes=settings.four_eyes,
         key=key,
         signers=_signers(settings),
+        freeze=staging,
     )
     standing = signoff.load(path).standing(signoff.read_record(record), _signers(settings))
     print(
@@ -530,8 +530,58 @@ def _sign(
     )
     if entry.signature is not None:
         print(f"  signed with {entry.signature.fingerprint}")
+    if entry.snapshot is not None:
+        manifest = path.parent / entry.snapshot.manifest
+        frozen = json.loads(manifest.read_text(encoding="utf-8"))
+        print(
+            f"  froze {words.count(frozen['events'], 'event')} and "
+            f"{words.count(len(frozen['files']) - 1, 'input file')} it was built from in "
+            f"{manifest.parent}"
+        )
     print(f"  wrote {path}")
     return 0
+
+
+def _reproduce(record: str, *, out: str | None = None) -> int:
+    """Build a record again from the snapshot its approval froze, and say whether
+    it states what was approved (#53)."""
+    path = signoff.sidecar(record)
+    frozen = next((e for e in reversed(signoff.load(path).entries) if e.snapshot is not None), None)
+    if frozen is None or frozen.snapshot is None:
+        raise UsageError(
+            f"no approval in {path} froze what {Path(record).name} was built from; "
+            "`qedro sign --state approved --freeze SOURCE` does"
+        )
+    manifest = path.parent / frozen.snapshot.manifest
+    try:
+        sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        raise UsageError(f"the snapshot's manifest is not at {manifest}") from None
+    approval = f"the approval by {frozen.by} on {frozen.at.date()}"
+    if sha != frozen.snapshot.sha256:
+        print(f"  {manifest} is not the manifest {approval} froze: it has changed since")
+        return 1
+    rebuilt = snapshot.rebuild(manifest)
+    if out:
+        Path(out).write_text(
+            json.dumps(rebuilt.payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    events = words.count(rebuilt.manifest["events"], "event")
+    if rebuilt.same:
+        print(
+            f"  {Path(record).name}: rebuilt from {events} in {manifest.parent}, it states "
+            f"what {approval} covers"
+        )
+        status = 0
+    else:
+        print(
+            f"  {Path(record).name}: rebuilt from {events} in {manifest.parent}, it does not "
+            f"state what {approval} covers"
+        )
+        status = 1
+    if out:
+        print(f"  wrote {out}")
+    return status
 
 
 def _status(directory: str, config_path: str | None = None) -> int:
@@ -552,7 +602,7 @@ def _status(directory: str, config_path: str | None = None) -> int:
     passed_over = 0
     alone = 0
     for path in sorted(root.rglob("*.json")):
-        if path.name.endswith(".signoff.json"):
+        if path.name.endswith(".signoff.json") or snapshot.within(path, root):
             continue
         try:
             payload = signoff.read_record(path)
@@ -652,7 +702,7 @@ def _currency(
     documents: list[dict] = []
     passed_over: list[dict] = []
     for path in sorted(root.rglob("*.json")):
-        if path.name.endswith(".signoff.json"):
+        if path.name.endswith(".signoff.json") or snapshot.within(path, root):
             continue
         name = str(path.relative_to(root))
         try:
@@ -1257,6 +1307,41 @@ def main(argv: list[str] | None = None) -> int:
         help="qedro.yaml, for `signoff: {four_eyes: false}`. Defaults to one beside the working "
         "directory; without one, four eyes is on",
     )
+    sign_cmd.add_argument(
+        "--freeze",
+        metavar="SOURCE",
+        help="with --state approved: read SOURCE again over the record's window, build the "
+        "record again, and when it states the same, keep the events and the documents it was "
+        "built from beside it, in record.snapshots/. The events can hold personal data",
+    )
+    sign_cmd.add_argument(
+        "--vocabulary", help="with --freeze: the vocabulary the record was built with"
+    )
+    sign_cmd.add_argument(
+        "--activities",
+        metavar="PATH",
+        help="with --freeze: the declared activities the record was built with",
+    )
+    sign_cmd.add_argument(
+        "--tags",
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="with --freeze: a tag export the record was built with; may be repeated",
+    )
+
+    reproduce_cmd = sub.add_parser(
+        "reproduce",
+        help="build a record again from the snapshot its approval froze",
+        description=(
+            "Finds the latest sign-off entry beside the record that froze a snapshot, "
+            "checks the snapshot is the one it froze, builds the record again from it, "
+            "and says whether it states what the approval covers: the same hash over the "
+            "fields a sign-off covers. Exits 1 when it does not."
+        ),
+    )
+    reproduce_cmd.add_argument("record", help="the record's JSON, as --out record.json wrote it")
+    reproduce_cmd.add_argument("--out", help="write the rebuilt record's JSON to this file")
 
     status_cmd = sub.add_parser(
         "status",
@@ -1374,7 +1459,13 @@ def main(argv: list[str] | None = None) -> int:
                 note=args.note,
                 config_path=args.config,
                 key=args.key,
+                freeze=args.freeze,
+                vocabulary_path=args.vocabulary,
+                activities_path=args.activities,
+                tags_paths=args.tags,
             )
+        if args.command == "reproduce":
+            return _reproduce(args.record, out=args.out)
         if args.command == "status":
             if args.regenerate and not args.against:
                 raise UsageError("--regenerate needs --against: a record is rebuilt from a source")
