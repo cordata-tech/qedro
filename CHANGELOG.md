@@ -8,6 +8,12 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.46.0 — 2026-12-15
+
+A sign-off entry can carry the signer's own SSH signature, checked against an
+allowed-signers file, so an approval no longer rests on a name somebody typed. No
+existing approval reopens.
+
 - **A sign-off entry can be signed with the signer's own SSH key** (#72). `qedro sign
   --key` has OpenSSH's `ssh-keygen` sign the entry's own fields, with a private key file
   or a key held in the ssh-agent; the key never passes through qedro. `signoff:

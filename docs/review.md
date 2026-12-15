@@ -115,9 +115,9 @@ an identity provider that identifies people by login is a separate question, for
 
 ### Signing each entry with your own key
 
-`qedro sign --key` has OpenSSH's `ssh-keygen` sign the entry, so the sign-off file
-carries a signature only the holder of the key could make, which anyone can check
-without Git or a forge (#72):
+Since 0.46.0, `qedro sign --key` has OpenSSH's `ssh-keygen` sign the entry, so the
+sign-off file carries a signature only the holder of the key could make, which anyone
+can check without Git or a forge (#72):
 
 ```console
 $ qedro sign record.json --as "Erika Mustermann" --state approved --key ~/.ssh/id_ed25519.pub
