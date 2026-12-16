@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.47.0 — 2026-12-17
+
+An approval can keep the events and documents an Art. 30 record was built from, so the
+record can be built again after the lineage backend has expired them, and `qedro events
+--for` shows the runs behind one activity. No existing approval reopens, and sign-off
+entries made before this release, signed or not, verify as before.
+
 - **An approval can keep what the record was built from** (#53). `qedro sign --state
   approved --freeze SOURCE` reads the source again over the record's window, builds the
   Art. 30 record or its deployer view again with the same configuration, vocabulary,

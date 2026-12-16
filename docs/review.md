@@ -181,8 +181,8 @@ and signed commits the sign-off file's history says both who approved and when.
 
 A sign-off names the hash of what the record states, which shows the record has not
 changed since, but lineage backends expire old events, so a year later the record could
-not be built again as it stood. `qedro sign --state approved --freeze SOURCE` keeps
-what it was built from beside it
+not be built again as it stood. Since 0.47.0, `qedro sign --state approved --freeze
+SOURCE` keeps what it was built from beside it
 ([#53](https://github.com/cordata-tech/qedro/issues/53)):
 
 ```console
@@ -240,8 +240,9 @@ dataset a provenance chain starts from.
 ### The runs behind one activity
 
 An auditor who reads an activity in the record may ask to see the runs it rests on.
-`qedro events --for` picks one job's events out of a source, named as the record names
-the activity, `namespace/name`, or by its name alone when only one job has it:
+Since 0.47.0, `qedro events --for` picks one job's events out of a source, named as the
+record names the activity, `namespace/name`, or by its name alone when only one job has
+it:
 
 ```console
 $ qedro events ./lineage --for acme.billing/invoices-nightly
