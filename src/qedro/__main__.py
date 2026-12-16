@@ -36,6 +36,7 @@ from . import (
     quality,
     render,
     ropa,
+    runs,
     signoff,
     snapshot,
     staleness,
@@ -49,6 +50,7 @@ from . import config as config_module
 from . import references as references_module
 from .errors import ConfigError, QedroError, UsageError
 from .mark import Completeness
+from .scope import Scope
 from .sources import passed_over_text, read
 
 #: What every command that reads events accepts, said once.
@@ -88,8 +90,24 @@ def _window(args: argparse.Namespace) -> tuple[datetime | None, datetime | None]
     return since, until
 
 
-def _events(target: str, *, symbol: bool, since: datetime | None, until: datetime | None) -> int:
+def _events(
+    target: str,
+    *,
+    symbol: bool,
+    since: datetime | None,
+    until: datetime | None,
+    job: str | None = None,
+    out: str | None = None,
+) -> int:
+    if out and not job:
+        raise UsageError("--out writes one job's events; name it with --for JOB")
+    if out and Path(out).suffix.lower() not in (".ndjson", ".jsonl", ".xlsx"):
+        raise UsageError(
+            f"--out {out}: write the events as .ndjson (as the source held them) or .xlsx"
+        )
     events, report = read(target, since=since, until=until)
+    if job is not None:
+        return _job_events(target, job, events, report, since=since, until=until, out=out)
 
     completeness = Completeness()
     for reason in report.reasons():
@@ -156,6 +174,62 @@ def _events(target: str, *, symbol: bool, since: datetime | None, until: datetim
     for reason in completeness.reasons:
         print(f"  ! {words.plain(reason)}", file=sys.stderr)
 
+    return 0
+
+
+def _job_events(
+    target: str,
+    wanted: str,
+    events: list,
+    report,
+    *,
+    since: datetime | None,
+    until: datetime | None,
+    out: str | None,
+) -> int:
+    """One job's events, for the auditor who asks to see the runs behind an activity
+    (#53): its runs listed, or its events written as the source held them or as a
+    workbook. What the read could not use is said either way."""
+    if not events and not report.clean:
+        for reason in report.reasons():
+            print(f"  {words.plain(reason)}", file=sys.stderr)
+        return 1
+    matches = runs.resolve(events, wanted)
+    if not matches:
+        jobs = words.count(len({e.job.key for e in events}), "job")
+        raise UsageError(
+            f"no job {wanted} among the {jobs} in {target}"
+            f"{' in that window' if since or until else ''}; name it as the record does, "
+            "namespace/name"
+        )
+    if len(matches) > 1:
+        raise UsageError(f"{wanted} names {len(matches)} jobs; give one of {', '.join(matches)}")
+    job = matches[0]
+    own = runs.of(events, job)
+    listed = runs.runs(own)
+
+    if out:
+        if Path(out).suffix.lower() == ".xlsx":
+            window = Scope(since=since, until=until).window()
+            from . import xlsx
+
+            data = xlsx.events_workbook(
+                job, own, source=target, window=window, reasons=tuple(report.reasons())
+            )
+            Path(out).write_bytes(data)
+        else:
+            Path(out).write_text(runs.ndjson(own), encoding="utf-8")
+    print(
+        f"  {job}: {words.count(len(own), 'event')} from {words.count(len(listed), 'run')}, "
+        f"of {words.count(report.events, 'event')} read"
+    )
+    if not out:
+        for run in listed:
+            print(f"    {run.describe()}")
+    else:
+        print(f"  wrote {out}")
+    for reason in report.reasons():
+        print(f"  ! {words.plain(reason)}", file=sys.stderr)
     return 0
 
 
@@ -1009,6 +1083,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     events.add_argument("--since", type=_instant, help="ignore events before this date")
     events.add_argument("--until", type=_instant, help="ignore events after this date")
+    events.add_argument(
+        "--for",
+        dest="job",
+        metavar="JOB",
+        help="one job's events, named as a record names its activity, namespace/name: lists its "
+        "runs, or with --out writes them",
+    )
+    events.add_argument(
+        "--out",
+        help="with --for: write the job's events to this file, .ndjson as the source held them "
+        "or .xlsx as a workbook of its runs and events",
+    )
 
     ropa_cmd = sub.add_parser(
         "ropa",
@@ -1405,7 +1491,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "events":
-            return _events(args.source, symbol=not no_symbol, since=args.since, until=args.until)
+            return _events(
+                args.source,
+                symbol=not no_symbol,
+                since=args.since,
+                until=args.until,
+                job=args.job,
+                out=args.out,
+            )
         if args.command == "quality":
             since, until = _window(args)
             return _quality(

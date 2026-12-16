@@ -237,6 +237,29 @@ readable than the backend. Only the Art. 30 record and its deployer view can be 
 so far; the other projections take arguments a record does not state, such as the
 dataset a provenance chain starts from.
 
+### The runs behind one activity
+
+An auditor who reads an activity in the record may ask to see the runs it rests on.
+`qedro events --for` picks one job's events out of a source, named as the record names
+the activity, `namespace/name`, or by its name alone when only one job has it:
+
+```console
+$ qedro events ./lineage --for acme.billing/invoices-nightly
+  acme.billing/invoices-nightly: 42 events from 21 runs, of 218 events read
+    8bb31152-9a93-5e0d-bdea-1eae46f8791d  2026-07-06T04:00:00+00:00 to 2026-07-06T04:06:00+00:00  complete, 2 events
+    …
+```
+
+With `--out invoices.ndjson` it writes those events as the source held them, one a line,
+earliest first, and with `--out invoices.xlsx` a workbook with a sheet of the runs and a
+sheet of every event, its time, type, run, inputs, outputs and producer. A frozen
+snapshot's `events.ndjson` is a source like any other, so the runs behind an approved
+record can be shown after the backend has expired them. The export holds only the job's
+own events: the orchestrator run that started each run, such as an Airflow DAG run, is
+named in the workbook's *Started by* column and is exported by asking for its job. What
+the read could not use, such as records that were not events, is said beside the runs
+and at the top of the workbook, as it is for a record.
+
 ### Whether a signed record still describes what runs
 
 A signed record describes the pipelines on the day it was signed. `qedro status

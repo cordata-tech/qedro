@@ -20,6 +20,11 @@ before `1.0`.
   builds the record again from the snapshot and says whether it states what the approval
   covers, by the hash a sign-off makes, not byte for byte. Snapshots copy events, which
   can carry personal data; `docs/review.md` says what to consider before keeping one.
+- **`qedro events --for JOB` shows the runs behind one activity** (#53), named as the
+  record names it or by its name alone: each run with its first and last event and how it
+  ended, or with `--out` the job's events as `.ndjson`, as the source held them, or as an
+  `.xlsx` workbook of its runs and events. Only the job's own events; the orchestrator run
+  that started each is named. It reads a snapshot's `events.ndjson` like any source.
 
 ## 0.46.0 — 2026-12-15
 

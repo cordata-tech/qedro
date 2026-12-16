@@ -58,6 +58,7 @@ from . import (
     deployer,
     render,
     ropa,
+    runs,
     signoff,
     supplied,
     tagexport,
@@ -348,10 +349,7 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
     staging.mkdir()
     try:
         files: list[dict[str, str]] = []
-        with (staging / EVENTS).open("w", encoding="utf-8") as out:
-            for event in events:
-                out.write(json.dumps(event.raw, ensure_ascii=False, separators=(",", ":")))
-                out.write("\n")
+        (staging / EVENTS).write_text(runs.ndjson(events), encoding="utf-8")
         files.append(_entry(staging, EVENTS, "events", source))
         kept = _copy_inputs(staging, inputs, files)
         manifest = {

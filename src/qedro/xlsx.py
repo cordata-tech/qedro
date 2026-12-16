@@ -1270,3 +1270,102 @@ def _deployer_scope(sheet: Any, record: DeployerRecord) -> None:
     for reason in map(words.plain, record.completeness.reasons):
         row += 1
         sheet.cell(row=row, column=2, value=reason).alignment = WRAP
+
+
+# --- one activity's events (#53) --------------------------------------------
+
+RUN_COLUMNS: tuple[tuple[str, int], ...] = (
+    ("Run", 38),
+    ("First event", 26),
+    ("Last event", 26),
+    ("Ended", 14),
+    ("Events", 9),
+    ("Started by", 60),
+)
+
+EVENT_COLUMNS: tuple[tuple[str, int], ...] = (
+    ("Event time", 26),
+    ("Event type", 12),
+    ("Run", 38),
+    ("Inputs", 48),
+    ("Outputs", 48),
+    ("Producer", 60),
+)
+
+
+def events_workbook(
+    job: str, events: Any, *, source: str, window: str, reasons: tuple[str, ...]
+) -> bytes:
+    """One job's runs and events as ``.xlsx`` bytes, for an auditor who asks to see
+    the runs behind an activity. A sheet of runs, then a sheet of every event, each
+    sortable; what the read could not use is stated above both."""
+    from .runs import runs
+
+    book = Workbook()
+    book.properties.creator = "qedro"
+    book.properties.title = f"Events of {job}"
+
+    listed = runs(events)
+    first = book.active
+    first.title = "Runs"
+    _events_heading(first, job, source=source, window=window, reasons=reasons)
+    _header(first, RUN_COLUMNS, row=HEADER_ROW)
+    for offset, run in enumerate(listed):
+        values = (
+            run.run_id,
+            _when(run.first),
+            _when(run.last),
+            run.ended.lower() if run.ended else "no end event read",
+            run.events,
+            run.parent,
+        )
+        for index, value in enumerate(values, start=1):
+            first.cell(row=HEADER_ROW + 1 + offset, column=index, value=value).alignment = TOP
+    _filters(first, RUN_COLUMNS, len(listed))
+
+    sheet = book.create_sheet("Events")
+    _events_heading(sheet, job, source=source, window=window, reasons=reasons)
+    _header(sheet, EVENT_COLUMNS, row=HEADER_ROW)
+    for offset, event in enumerate(events):
+        values = (
+            _when(event.event_time),
+            event.event_type,
+            event.run.run_id,
+            "\n".join(d.key for d in event.inputs),
+            "\n".join(d.key for d in event.outputs),
+            event.producer or "",
+        )
+        for index, value in enumerate(values, start=1):
+            cell = sheet.cell(row=HEADER_ROW + 1 + offset, column=index, value=value)
+            cell.alignment = WRAP if index in (4, 5) else TOP
+    _filters(sheet, EVENT_COLUMNS, len(events))
+
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def _events_heading(
+    sheet: Any, job: str, *, source: str, window: str, reasons: tuple[str, ...]
+) -> None:
+    sheet["A1"] = f"Events of {job}"
+    sheet["A1"].font = TITLE
+    sheet["A2"] = f"Read from {source}, {window}"
+    if reasons:
+        sheet["A3"] = "The read was not complete: " + "; ".join(map(words.plain, reasons))
+        sheet["A3"].font = STRONG
+        sheet["A3"].fill = ASSERTED_FILL
+    else:
+        sheet["A3"] = "The read used every record it found."
+    sheet["A4"] = (
+        "Only this job's own events. The run that started each run is named, and its "
+        "events are exported by asking for its job."
+    )
+
+
+def _filters(sheet: Any, columns: tuple[tuple[str, int], ...], rows: int) -> None:
+    last = HEADER_ROW + rows
+    sheet.auto_filter.ref = (
+        f"A{HEADER_ROW}:{get_column_letter(len(columns))}{max(last, HEADER_ROW)}"
+    )
+    sheet.freeze_panes = f"A{HEADER_ROW + 1}"
