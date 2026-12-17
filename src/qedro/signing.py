@@ -114,12 +114,13 @@ def message(
     note: str,
     coverage: int,
     snapshot: str | None = None,
+    review_by: str | None = None,
 ) -> bytes:
     """The bytes an entry's signature is made over: its own fields, canonical JSON.
 
     *snapshot*, the SHA-256 of the manifest of a snapshot frozen with the entry (#53),
-    is a field only when there is one, so an entry signed before snapshots existed
-    still verifies."""
+    and *review_by*, the date an approval is to be reviewed by (#52), are fields only
+    when there is one, so an entry signed before either existed still verifies."""
     fields = {
         "record_sha256": record_sha256,
         "state": state,
@@ -128,6 +129,7 @@ def message(
         "note": note,
         "coverage": coverage,
         **({"snapshot": snapshot} if snapshot else {}),
+        **({"review_by": review_by} if review_by else {}),
     }
     return json.dumps(fields, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
 

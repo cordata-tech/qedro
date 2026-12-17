@@ -37,7 +37,8 @@ who approved one, with four eyes, each entry optionally signed with the signer's
 key and checked against an allowed-signers file, `qedro sign --freeze` keeps the events
 and documents an approved Art. 30 record was built from so `qedro reproduce` can build it
 again later, and `qedro status --against` says whether a signed record still describes
-what runs ([docs/review.md](docs/review.md)).
+what runs and lists what is due for review, by date or because what runs changed
+([docs/review.md](docs/review.md)).
 The AI Act's deployer questions are a view of the Art. 30 record, `qedro ropa --view
 deployer`.
 
@@ -147,7 +148,7 @@ when the place they go today cannot give them back, and what the first hour prod
 | | |
 |---|---|
 | [docs/art30-record.md](docs/art30-record.md) | the Art. 30 record: what it reads, what only a person can say, output and configuration, the deployer view |
-| [docs/review.md](docs/review.md) | comparing records, signing them off with four eyes and your own SSH key, and whether a signed record still describes what runs |
+| [docs/review.md](docs/review.md) | comparing records, signing them off with four eyes and your own SSH key, whether a signed record still describes what runs, and what is due for review |
 | [docs/provenance.md](docs/provenance.md) · [docs/quality.md](docs/quality.md) · [docs/erasure.md](docs/erasure.md) | the other three documents |
 | [docs/sources.md](docs/sources.md) | every place qedro reads OpenLineage from |
 | [docs/art30-facet.md](docs/art30-facet.md) | the `processing` facet, for anyone who wants to emit it |

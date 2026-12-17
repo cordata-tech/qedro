@@ -47,8 +47,11 @@ which was chosen.
 
 from __future__ import annotations
 
+import calendar
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
@@ -71,6 +74,51 @@ RULE_KEYS = frozenset(
 #: What an out-of-scope rule may not also say: each describes the job as an
 #: activity of this record, which the rule says it is not.
 NOT_WITH_OUT_OF_SCOPE = ("purpose", "legal_basis", "recipients", "security_measures")
+
+
+#: The units a period in qedro.yaml is written in, such as `6 months` (#52).
+PERIOD_UNITS = ("day", "week", "month", "year")
+_PERIOD = re.compile(r"^\s*(\d+)\s*(day|week|month|year)s?\s*$")
+
+
+@dataclass(frozen=True)
+class Period:
+    """A length of time as qedro.yaml writes it: `30 days`, `6 months`, `1 year`.
+
+    Months and years count on the calendar, so six months after 31 August is the
+    last day of February, the way a person setting a review cycle means it."""
+
+    count: int
+    unit: str
+
+    def after(self, day: date) -> date:
+        if self.unit == "day":
+            return day + timedelta(days=self.count)
+        if self.unit == "week":
+            return day + timedelta(weeks=self.count)
+        months = self.count * (12 if self.unit == "year" else 1)
+        year, month = divmod(day.month - 1 + months, 12)
+        year, month = day.year + year, month + 1
+        return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+    def __str__(self) -> str:
+        return f"{self.count} {self.unit}{'' if self.count == 1 else 's'}"
+
+
+def period(text: str, what: str) -> Period:
+    """`6 months` → `Period(6, "month")`; anything else is refused, naming *what*."""
+    found = _PERIOD.match(text) if isinstance(text, str) else None
+    if found is None or int(found.group(1)) == 0:
+        raise ConfigError(
+            f"{what} should be a length of time such as `30 days`, `12 weeks`, `6 months` "
+            f"or `1 year`, not {text!r}"
+        )
+    return Period(int(found.group(1)), found.group(2))
+
+
+#: How far ahead `qedro status` lists a review date as upcoming, unless qedro.yaml
+#: sets `signoff: {review_horizon: …}` (#52).
+REVIEW_HORIZON = Period(30, "day")
 
 
 @dataclass(frozen=True)
@@ -142,6 +190,13 @@ class Config:
     #: file. Empty when not set: a signed entry is then reported as not checked.
     allowed_signers: str = ""
     revoked_signers: str = ""
+    #: How long an approval stands before it is due for review, when the approval
+    #: sets no date of its own (#52): `signoff: {review_every: 6 months}`.
+    review_every: Period | None = None
+    #: How far ahead a review date is listed as upcoming.
+    review_horizon: Period = REVIEW_HORIZON
+    #: The review triggers to apply, as a document (#52). Empty for the set qedro ships.
+    review_triggers: str = ""
     #: Labels for integrations and namespace schemes, merged over
     #: `stack.LABELS`. A label says what the events already named; it never
     #: supplies a platform the events did not.
@@ -258,6 +313,10 @@ def _build(
         four_eyes=_four_eyes(raw.get("signoff"), origin),
         allowed_signers=_signoff_file(raw.get("signoff"), "allowed_signers", origin),
         revoked_signers=_signoff_file(raw.get("signoff"), "revoked", origin),
+        review_every=_signoff_period(raw.get("signoff"), "review_every", origin),
+        review_horizon=_signoff_period(raw.get("signoff"), "review_horizon", origin)
+        or REVIEW_HORIZON,
+        review_triggers=_signoff_file(raw.get("signoff"), "review_triggers", origin),
         platforms=(platforms := _platforms(raw.get("platforms"), origin))[0],
         platform_kinds=platforms[1],
         origin=origin,
@@ -398,6 +457,19 @@ def _list(value: Any, what: str) -> tuple[str, ...]:
     raise ConfigError(f"{what} should be a string or a list of strings")
 
 
+#: What `signoff:` may set.
+SIGNOFF_KEYS = frozenset(
+    {
+        "four_eyes",
+        "allowed_signers",
+        "revoked",
+        "review_every",
+        "review_horizon",
+        "review_triggers",
+    }
+)
+
+
 def _four_eyes(raw: Any, origin: str) -> bool:
     """`signoff: {four_eyes: false}`, for a team where one person prepares and
     approves. Anything but a true or false is refused: a typo that silently left
@@ -406,7 +478,7 @@ def _four_eyes(raw: Any, origin: str) -> bool:
         return True
     if not isinstance(raw, Mapping):
         raise ConfigError(f"`signoff` in {origin} should be a mapping, such as {{four_eyes: true}}")
-    unknown = sorted(set(raw) - {"four_eyes", "allowed_signers", "revoked"})
+    unknown = sorted(set(raw) - SIGNOFF_KEYS)
     if unknown:
         raise ConfigError(f"`signoff` in {origin} has unknown keys: {', '.join(unknown)}")
     value = raw.get("four_eyes", True)
@@ -428,3 +500,10 @@ def _signoff_file(raw: Any, key: str, origin: str) -> str:
     if not path.is_absolute() and origin and Path(origin).is_file():
         path = Path(origin).parent / path
     return str(path)
+
+
+def _signoff_period(raw: Any, key: str, origin: str) -> Period | None:
+    """`signoff: {review_every: 6 months}` or `{review_horizon: 30 days}` (#52)."""
+    if not isinstance(raw, Mapping) or raw.get(key) is None:
+        return None
+    return period(raw[key], f"`signoff: {key}` in {origin}")

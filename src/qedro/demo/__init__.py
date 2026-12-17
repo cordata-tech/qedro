@@ -510,7 +510,9 @@ PIPELINES = (
 #: The scoring job's next release reads the device profiles and declares a
 #: purpose other than the `fraud-detection` it emitted for three weeks: its
 #: scores now also decide disputed card transactions. The profiles come from a
-#: job new that week, declaring like the rest. Every job also runs at a new commit,
+#: job new that week, declaring like the rest, which reads the card transactions the
+#: record already classifies as personal data: a new reader of personal data, which
+#: `qedro status` opens a review item for (#52). Every job also runs at a new commit,
 #: as each does every week, so a change here has a commit before and after it.
 LATER = (
     replace(
@@ -532,7 +534,7 @@ LATER = (
         emitter="spark",
         hour=1,
         minute=50,
-        inputs=("fraud_raw.device_events",),
+        inputs=("fraud_raw.device_events", "fraud_raw.transactions"),
         outputs=("fraud_curated.device_profiles",),
         purpose="fraud-detection",
         legal_basis="legitimate-interest",

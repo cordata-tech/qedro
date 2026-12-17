@@ -429,3 +429,87 @@ file from it: `documents` names every JSON document qedro wrote there, with its
 projection and view and the other formats of it beside it under the same name, and
 `passed_over` every JSON file that is not one, with the reason. Both are the same with
 `--against`, which compares only the Art. 30 records.
+
+### When a signed record is due for review
+
+`qedro status` lists review items below the records
+([#52](https://github.com/cordata-tech/qedro/issues/52)): approvals whose review date has
+passed or is near, and, with `--against`, changes in what runs that are worth a review
+before the next cycle. Each item is *overdue*, *upcoming* or *open*, and names the
+trigger that opened it:
+
+```console
+$ qedro status records --against demo/lineage-later --config demo/qedro.yaml
+  ...
+  review, as of 2027-01-12: 1 overdue, 0 upcoming, 3 open
+    overdue   fraud.json  the approval is due for review
+              due on 2027-01-10, set when it was approved
+    open      fraud.json  a dataset classified as personal data that the signed record does not mention
+              warehouse/fraud_curated.device_profiles, read or written by
+              acme.fraud/device-profiles-daily, acme.fraud/transactions-scored-daily
+    open      fraud.json  a job the signed record does not have reads data it classifies as personal
+              acme.fraud/device-profiles-daily reads warehouse/fraud_raw.transactions
+    open      fraud.json  the signed record no longer describes what runs
+              stale: acme.fraud/transactions-scored-daily; new:
+              acme.fraud/device-profiles-daily
+```
+
+An approval's review date is the one its approver set, or else one counted from a cycle
+in `qedro.yaml`:
+
+```console
+$ qedro sign records/fraud.json --as "Erika Mustermann" --state approved --review-by 2027-06-30
+```
+
+```yaml
+# qedro.yaml
+signoff:
+  review_every: 6 months     # from the day of each approval that set no date of its own
+  review_horizon: 30 days    # how far ahead a date is listed as upcoming; 30 days unless set
+```
+
+`--review-by` is kept in the approval's entry, and an entry signed with `--key` signs it
+too, so the date cannot be moved afterwards without the signature failing. It is outside
+the fields a sign-off covers, so setting one reopens no approval. The cycle is read each
+time `qedro status` runs, so changing it moves every date an approver did not set.
+Lengths are written in days, weeks, months or years; six months after 31 August is the
+last day of February. A date is listed as upcoming from the horizon until the day itself,
+and as overdue from the next day. A record sent back to draft after its approval has no
+review date, since the approval no longer stands.
+
+The four triggers qedro ships are a document, `src/qedro/triggers/review.yaml`, loaded
+when the command runs, as the field checks are:
+
+| Trigger | Opens an item when | Needs `--against` |
+|---|---|---|
+| `review-date` | the approval's review date has passed, or falls within the horizon | no |
+| `personal-data-unmentioned` | the fresh run classifies a dataset as personal data, and the signed record does not mention that dataset | yes |
+| `new-reader` | a job the signed record does not have reads a dataset the signed record classifies as personal data | yes |
+| `changed` | an activity is stale or new, or the approval no longer covers the fresh run | yes |
+
+Personal data means what it means everywhere in qedro: a classification answering
+Art. 30(1)(c), the categories of data subjects and of personal data, that the vocabulary
+does not flag `personal: false`. A dataset nobody classified does not count, so a new job
+reading only unclassified data opens a `changed` item and no `new-reader` one.
+`signoff: {review_triggers: path}` names a document of the organisation's own, which
+replaces the shipped one whole; leaving a trigger out of it means no item of that kind,
+and its `says` is the wording the list prints. Without `--against`, or when the fresh run
+cannot be built, the command says which triggers were not applied rather than listing
+nothing for them.
+
+A trigger opens an item and changes nothing else: the verdict, the mark and the sign-off
+stay as they were, and the command writes no file and sends no message. It works the
+items out from the files and the events each time it runs, so a reminder is for whatever
+runs `qedro status` on a schedule, such as CI or cron, to deliver. `--fail-on-overdue` makes the command exit 1
+when an item is overdue, so a scheduled CI job fails on it; without the flag the exit
+status is unchanged. `--as-of 2027-01-12` counts overdue and upcoming from that day
+instead of today.
+
+With `--format json`, the document gains `review`: `as_of`, the day overdue and upcoming
+were counted from, or `null` when no review date applies and `--as-of` was not given, so
+a directory without review dates writes the same document every day; the trigger document's
+`name` and `origin`, the cycle as `every` and the `horizon`, `counts` per status, and
+`items`, each with `record`, `trigger`, `rule`, `status`, `says`, `found` and `due`
+(`null` for an open item). `not_compared` is the sentence saying which triggers were not
+applied, or `null`. Each record's `signoff` gains `review_by`: the `date`, `from` either
+`approval` or `cycle`, and `says`, or `null` when no date applies.

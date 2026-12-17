@@ -41,7 +41,7 @@ import json
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -174,6 +174,10 @@ class Entry:
     signature: signing.Signature | None = None
     #: What the record was built from, frozen with an approval (#53), or none.
     snapshot: Frozen | None = None
+    #: The day an approval is to be reviewed by, as the approver set it (#52), or none.
+    #: Signed with the entry, so it cannot be moved later without the signature
+    #: failing; outside the record's hash, so setting one reopens nothing.
+    review_by: date | None = None
 
     def message(self) -> bytes:
         """What the signature is made over: this entry's own fields."""
@@ -185,6 +189,7 @@ class Entry:
             note=self.note,
             coverage=self.coverage,
             snapshot=self.snapshot.sha256 if self.snapshot else None,
+            review_by=self.review_by.isoformat() if self.review_by else None,
         )
 
     def describe(self, aside: str = "") -> str:
@@ -195,6 +200,8 @@ class Entry:
             return f"waiting for sign-off, requested by {self.by} on {when}{said}"
         if self.state == "draft":
             return f"returned to draft by {self.by} on {when}{said}"
+        if self.review_by is not None:
+            aside += f", to be reviewed by {self.review_by.isoformat()}"
         return f"{self.state} by {self.by} on {when}{aside}{said}"
 
     def covers(self, payload: Mapping[str, Any]) -> bool:
@@ -460,6 +467,7 @@ def load(path: str | Path) -> SignOff:
                     if "snapshot" in e
                     else None
                 ),
+                review_by=date.fromisoformat(e["review_by"]) if "review_by" in e else None,
             )
             for e in raw["entries"]
         )
@@ -481,6 +489,7 @@ def sign(
     key: str | Path | None = None,
     signers: Signers | None = None,
     freeze: Callable[[], Freezing] | None = None,
+    review_by: date | None = None,
 ) -> tuple[Path, Entry]:
     """Add one entry to a record's sign-off file, after checking the step is allowed.
 
@@ -498,6 +507,9 @@ def sign(
     *freeze* stages a snapshot, the entry names its manifest's hash, and the snapshot
     is kept only once the entry is allowed and written.
 
+    With *review_by*, an approval names the day it is to be reviewed by (#52), which
+    `qedro status` lists as upcoming and then overdue.
+
     Returns the file written and the entry added. Nothing already in the file is
     changed: an entry is only ever appended.
     """
@@ -506,6 +518,15 @@ def sign(
     if freeze is not None and state != "approved":
         raise UsageError(
             "--freeze keeps what an approved record was built from; use it with --state approved"
+        )
+    if review_by is not None and state != "approved":
+        raise UsageError(
+            "--review-by says when an approval is to be reviewed; use it with --state approved"
+        )
+    if review_by is not None and review_by <= at.date():
+        raise UsageError(
+            f"--review-by {review_by.isoformat()} is not after the day of the approval, "
+            f"{at.date().isoformat()}"
         )
     if not by.strip():
         raise UsageError("a sign-off needs a name — add --as 'Erika Mustermann'")
@@ -545,6 +566,7 @@ def sign(
                 if staged is not None
                 else None
             ),
+            review_by=review_by,
         )
         if key is not None:
             entry = replace(entry, signature=signing.sign(entry.message(), key))
@@ -574,6 +596,7 @@ def sign(
                         **({"note": e.note} if e.note else {}),
                         **({"signature": e.signature.to_json()} if e.signature else {}),
                         **({"snapshot": e.snapshot.to_json()} if e.snapshot else {}),
+                        **({"review_by": e.review_by.isoformat()} if e.review_by else {}),
                     }
                     for e in entries
                 ],

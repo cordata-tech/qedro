@@ -8,6 +8,23 @@ before `1.0`.
 
 ## Unreleased
 
+- **`qedro status` lists what is due for review** (#52): an approval whose review date has
+  passed is overdue, one within 30 days of it upcoming, and with `--against` a change in
+  what runs opens an item at once. The changes are a dataset classified as personal
+  data that the signed record does not mention, a new job reading data the record
+  classifies as personal, and an activity gone stale or new. `qedro sign --state
+  approved --review-by DATE` sets an approval's review date, signed with the entry, and
+  `signoff: {review_every: 6 months}` in `qedro.yaml` sets one for every approval that
+  has none. The triggers are a document, `triggers/review.yaml`, and
+  `signoff: {review_triggers: …}` names another. An item never changes a verdict or what
+  a sign-off covers, so no approval reopens. `--fail-on-overdue` makes the command exit
+  1 when anything is overdue, and `--as-of DATE` counts from another day. The status JSON
+  gains `review` and each record's `signoff.review_by`; its `as_of` is `null` unless a
+  review date applies, so a directory without review dates writes the same document
+  every day.
+- **The demo's new fourth-week job also reads the card transactions**, so
+  `qedro status --against demo/lineage-later` shows every review trigger firing.
+
 ## 0.49.0 — 2026-12-17
 
 An Art. 30 record checks each activity's fields against the requirement each one

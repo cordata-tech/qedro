@@ -214,7 +214,8 @@ outside the window are indistinguishable from here.
 
 `lineage-later/` is `lineage-declared/` line for line, followed by a fourth week
 starting on Monday 27 July. In that week the fraud team ships `device-profiles-daily`,
-a Spark job that builds a profile per device, and the scoring job's next release reads
+a Spark job that builds a profile per device from the device events and the card
+transactions, and the scoring job's next release reads
 those profiles and emits `chargeback-handling` as its purpose instead of the
 `fraud-detection` it emitted for three weeks, because its scores now also decide
 disputed card transactions. Every job runs at a new commit that week, as each does
@@ -266,6 +267,28 @@ to tag one with it.
 The fresh run reads all four weeks, three of them emitting `fraud-detection`, and
 states `chargeback-handling`, because a record describes each job by its latest run
 that declared ([#66](https://github.com/cordata-tech/qedro/issues/66)).
+
+Below the summary, the same command lists what the fourth week opened for review
+([#52](https://github.com/cordata-tech/qedro/issues/52)). Each item names the trigger
+that opened it, from `src/qedro/triggers/review.yaml`:
+
+```console
+  review: 0 overdue, 0 upcoming, 3 open
+    open      fraud.json  a dataset classified as personal data that the signed record does not mention
+              warehouse/fraud_curated.device_profiles, read or written by
+              acme.fraud/device-profiles-daily, acme.fraud/transactions-scored-daily
+    open      fraud.json  a job the signed record does not have reads data it classifies as personal
+              acme.fraud/device-profiles-daily reads warehouse/fraud_raw.transactions
+    open      fraud.json  the signed record no longer describes what runs
+              stale: acme.fraud/transactions-scored-daily; new:
+              acme.fraud/device-profiles-daily
+```
+
+The device profiles are classified as personal data and the signed record never
+mentions them. The new job reads the card transactions, which the record classifies
+as personal data; it also reads the device events, but nobody classified those, so
+they do not open an item. Signing with `--review-by` adds the approval's own review date
+to the list, as upcoming within 30 days of it and as overdue once it has passed.
 
 ## Worth noticing
 

@@ -1,0 +1,46 @@
+# What makes `qedro status` open a review item for a signed record (#52).
+#
+# This file is DATA, like the field checks: qedro loads it at runtime, and an
+# organisation can write its own and point `signoff: {review_triggers: …}` in
+# qedro.yaml at it, to leave a trigger out or say it in its own words. A document
+# of its own replaces this one whole.
+#
+# A trigger opens a review item. It never changes a record's verdict, its mark, or
+# whether a sign-off covers it, and nothing is sent: a reminder is for whatever runs
+# `qedro status` on a schedule, such as CI or cron, to deliver.
+#
+# Each trigger has:
+#   says   what it found, as `qedro status` prints it
+#   rule   how it is decided:
+#     review-date    the approval's review date: the one set with
+#                    `qedro sign --review-by`, or `signoff: {review_every: …}` after
+#                    the day of the approval. Listed as upcoming within
+#                    `signoff: {review_horizon: …}` of it, 30 days unless set, and as
+#                    overdue once it has passed
+#     unmentioned    the fresh run classifies a dataset as personal data, and the
+#                    signed record does not mention the dataset at all
+#     new-reader     a job the signed record does not have reads a dataset the
+#                    signed record classifies as personal data
+#     changed        the signed record no longer describes what runs: an activity is
+#                    stale or new, or the approval no longer covers the fresh run
+#
+# Personal data means a classification answering Art. 30(1)(c), the categories of
+# data subjects and of personal data, that the vocabulary does not flag
+# `personal: false`, as everywhere else in qedro. Every rule but review-date compares
+# with a fresh run, so it needs `qedro status --against SOURCE`.
+
+name: qedro's review triggers
+
+triggers:
+  review-date:
+    says: the approval is due for review
+    rule: review-date
+  personal-data-unmentioned:
+    says: a dataset classified as personal data that the signed record does not mention
+    rule: unmentioned
+  new-reader:
+    says: a job the signed record does not have reads data it classifies as personal
+    rule: new-reader
+  changed:
+    says: the signed record no longer describes what runs
+    rule: changed

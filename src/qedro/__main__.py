@@ -21,7 +21,7 @@ import shlex
 import sys
 from collections import Counter
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from . import (
@@ -36,6 +36,7 @@ from . import (
     provenance,
     quality,
     render,
+    review,
     ropa,
     runs,
     signoff,
@@ -74,6 +75,14 @@ def _instant(value: str) -> datetime:
         raise argparse.ArgumentTypeError(
             f"{value!r} is not an ISO-8601 date or timestamp (try 2026-01-01)"
         ) from None
+
+
+def _day(value: str) -> date:
+    """A `--review-by` or `--as-of` argument: one calendar day."""
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a date (try 2027-05-01)") from None
 
 
 def _window(args: argparse.Namespace) -> tuple[datetime | None, datetime | None]:
@@ -580,11 +589,12 @@ def _sign(
     vocabulary_path: str | None = None,
     activities_path: str | None = None,
     tags_paths: Sequence[str] = (),
+    review_by: date | None = None,
 ) -> int:
     """Add one sign-off entry beside a record's JSON (#40), with four eyes as
-    qedro.yaml sets it (#47), signed with *key* when one is given (#72), and with
+    qedro.yaml sets it (#47), signed with *key* when one is given (#72), with
     what the record was built from frozen beside it when *freeze* names its source
-    (#53)."""
+    (#53), and with the day the approval is to be reviewed by (#52)."""
     if freeze is None and (vocabulary_path or activities_path or tags_paths):
         raise UsageError(
             "--vocabulary, --activities and --tags say what to freeze with the record; "
@@ -611,6 +621,7 @@ def _sign(
         key=key,
         signers=_signers(settings),
         freeze=staging,
+        review_by=review_by,
     )
     standing = signoff.load(path).standing(signoff.read_record(record), _signers(settings))
     print(
@@ -672,19 +683,30 @@ def _reproduce(record: str, *, out: str | None = None) -> int:
     return status
 
 
-def _status(directory: str, config_path: str | None = None) -> int:
+def _status(
+    directory: str,
+    config_path: str | None = None,
+    *,
+    today: date | None = None,
+    fail_on_overdue: bool = False,
+) -> int:
     """Every record under *directory* and where its sign-off stands (#40).
 
     Read from the files alone: each record's JSON, hashed as `qedro sign` hashes
     it, against the sign-off file beside it, with each signed entry checked against
     the allowed-signers file qedro.yaml names (#72). A JSON file that is not a record
     qedro wrote is counted rather than listed, as a directory read counts what
-    it passed over.
+    it passed over. Below them, each approval due for review (#52).
     """
     root = Path(directory)
     if not root.is_dir():
         raise UsageError(f"no directory at {directory}")
-    signers = _signers(config_module.load(config_module.find(config_path)))
+    settings = config_module.load(config_module.find(config_path))
+    signers = _signers(settings)
+    triggers = review.load(settings.review_triggers or None)
+    today = today or datetime.now(UTC).date()
+    items: list[review.Item] = []
+    dated = False
     rows: list[tuple[str, str, str, str]] = []
     states: Counter[str] = Counter()
     passed_over = 0
@@ -708,6 +730,15 @@ def _status(directory: str, config_path: str | None = None) -> int:
         states[standing.state] += 1
         if standing.second_person is False:
             alone += 1
+        when = _due(standing, settings)
+        dated = dated or when is not None
+        items += review.dated(
+            str(path.relative_to(root)),
+            when,
+            triggers=triggers,
+            today=today,
+            horizon=settings.review_horizon,
+        )
         verdict = "mark earned" if payload.get("complete") else "mark withheld"
         rows.append(
             (str(path.relative_to(root)), str(payload["qedro"].get("projection", "")), verdict,
@@ -729,7 +760,42 @@ def _status(directory: str, config_path: str | None = None) -> int:
         print(f"  a sign-off is {signoff.Standing.CAVEAT}")
     if passed_over:
         print(f"  {words.count(passed_over, 'JSON file')} passed over: not a record qedro wrote")
-    return 0
+    if dated:
+        _print_review(items, triggers, today=today, note=review.not_compared(triggers))
+    return _overdue(items) if fail_on_overdue else 0
+
+
+def _due(standing: signoff.Standing, settings: config_module.Config) -> review.Due | None:
+    """When a signed record's approval is due for review (#52); none while unsigned."""
+    if standing.state not in SIGNED:
+        return None
+    return review.due(standing.approved, settings.review_every)
+
+
+def _overdue(items: Sequence[review.Item]) -> int:
+    """1 when any review item is overdue, for `--fail-on-overdue`, else 0."""
+    return 1 if any(i.status == review.OVERDUE for i in items) else 0
+
+
+def _print_review(
+    items: Sequence[review.Item],
+    triggers: review.Triggers,
+    *,
+    today: date | None,
+    note: str = "",
+) -> None:
+    """The review items (#52), overdue first, each with its trigger and what opened it;
+    *note* says which triggers were not applied, when a fresh run was not built."""
+    when = f", as of {today.isoformat()}" if today else ""
+    print(f"\n  review{when}: {review.summary(items)}")
+    width = max((len(i.record) for i in items), default=0)
+    for item in review.ordered(items):
+        print(f"    {item.status:<8}  {item.record:<{width}}  {item.trigger.says}")
+        for line in render._wrap(item.found, 76):
+            print(f"              {line}")
+    if note and triggers.comparing:
+        for line in render._wrap(note, 82):
+            print(f"  {line}")
 
 
 #: The sign-off states a record counts as signed in, for `status --against`.
@@ -766,6 +832,8 @@ def _currency(
     regenerate_as: str | None = None,
     fmt: str = "text",
     out: str | None = None,
+    today: date | None = None,
+    fail_on_overdue: bool = False,
 ) -> int:
     """Whether each signed Art. 30 record still describes what runs (#42).
 
@@ -777,11 +845,22 @@ def _currency(
 
     With no *source*, only for `--format json`: every record and where its
     sign-off stands, compared with nothing — what the text `qedro status` prints.
+
+    Every signed record is also given its review items (#52): its review date, and,
+    for an Art. 30 record compared with a fresh run, what the run opened.
     """
     root = Path(directory)
     if not root.is_dir():
         raise UsageError(f"no directory at {directory}")
-    signers = _signers(config_module.load(config_module.find(config_path)))
+    settings = config_module.load(config_module.find(config_path))
+    signers = _signers(settings)
+    triggers = review.load(settings.review_triggers or None)
+    # The day is in the document only when a review date was counted from it, so
+    # a directory without review dates writes the same document every day.
+    as_of = today
+    today = today or datetime.now(UTC).date()
+    items: list[review.Item] = []
+    dues: dict[str, review.Due] = {}
     listed: list[tuple[Path, str, dict, signoff.Standing]] = []
     other = 0
     # Every document in the directory, whatever its kind, and every JSON file
@@ -814,12 +893,19 @@ def _currency(
             }
         )
         kind = signoff.kind(payload)
+        if kind in signoff.COVERED:
+            # Any record a person signs can be due for review, whatever its kind.
+            standing = signoff.load(signoff.sidecar(path)).standing(payload, signers)
+            if (when := _due(standing, settings)) is not None:
+                dues[name] = when
+            items += review.dated(
+                name, when, triggers=triggers, today=today, horizon=settings.review_horizon
+            )
         if kind not in signoff.COVERED or (source and kind != "ropa/art30"):
             # Only an Art. 30 record has activities a fresh run can be compared
             # with; the others are counted so the summary does not undersell.
             other += 1
             continue
-        standing = signoff.load(signoff.sidecar(path)).standing(payload, signers)
         listed.append((path, str(path.relative_to(root)), dict(payload), standing))
     signed = [row for row in listed if source and row[3].state in SIGNED]
 
@@ -828,9 +914,9 @@ def _currency(
     reason = ""
     # The fresh run's record and events, so each change can be given its cause (#49).
     attributor: attribution.Attributor | None = None
+    terms: vocabulary.Vocabulary | None = None
     if signed and source:
         try:
-            settings = config_module.load(config_module.find(config_path))
             terms = vocabulary.load(vocabulary_path or settings.vocabulary or None)
             uses = declared.load(activities_path, vocabulary=terms) if activities_path else ()
             exported = tagexport.load(tags_paths)
@@ -870,6 +956,10 @@ def _currency(
         )
         for state, n in result.counts().items():
             totals[state] += n
+        if fresh is not None and terms is not None:
+            items += review.compared(
+                origin, payload, fresh, result, triggers=triggers, vocabulary=terms
+            )
         regenerated = None
         if regenerate_as and fresh is not None:
             regenerated = _regenerate(
@@ -919,6 +1009,8 @@ def _currency(
                         "signature": signoff.checked_json(standing.latest_check),
                         "approved_signature": signoff.checked_json(standing.approved_check),
                         "prepared_signature": signoff.checked_json(standing.prepared_check),
+                        # When the approval is due for review, and from where (#52).
+                        "review_by": dues[origin].to_json() if origin in dues else None,
                     },
                     "check": staleness.check_json(results[origin][0])
                     if origin in results
@@ -936,11 +1028,25 @@ def _currency(
             ),
             "documents": documents,
             "passed_over": passed_over,
+            "review": {
+                # Overdue and upcoming are counted from this day.
+                "as_of": today.isoformat() if dues or as_of else None,
+                "triggers": {"name": triggers.name, "origin": triggers.origin},
+                "every": str(settings.review_every) if settings.review_every else None,
+                "horizon": str(settings.review_horizon),
+                "counts": review.counts(items),
+                "items": [i.to_json() for i in review.ordered(items)],
+                # Which triggers were not applied, and why, so an empty list is not
+                # read as nothing having changed.
+                "not_compared": None
+                if fresh is not None
+                else review.not_compared(triggers, asked=bool(signed and source)),
+            },
         }
         _deliver(json.dumps(document, indent=2, ensure_ascii=False) + "\n", out)
         if out:
             print(f"  wrote {out}")
-        return 0
+        return _overdue(items) if fail_on_overdue else 0
 
     if not signed:
         print(f"  no signed Art. 30 records under {directory}")
@@ -965,7 +1071,16 @@ def _currency(
             f"  {words.count(other, 'other record')} not compared: only an Art. 30 "
             "record has activities to compare"
         )
-    return 0
+    if dues or fresh is not None:
+        _print_review(
+            items,
+            triggers,
+            today=today if dues or as_of else None,
+            note=""
+            if fresh is not None
+            else review.not_compared(triggers, asked=bool(signed and source)),
+        )
+    return _overdue(items) if fail_on_overdue else 0
 
 
 def _regenerate(
@@ -1471,6 +1586,14 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="with --freeze: a tag export the record was built with; may be repeated",
     )
+    sign_cmd.add_argument(
+        "--review-by",
+        type=_day,
+        metavar="DATE",
+        help="with --state approved: the day the approval is to be reviewed by, signed with "
+        "it; `qedro status` lists it as upcoming, then overdue. Without it, "
+        "`signoff: {review_every: 6 months}` in qedro.yaml sets one",
+    )
 
     reproduce_cmd = sub.add_parser(
         "reproduce",
@@ -1538,6 +1661,17 @@ def main(argv: list[str] | None = None) -> int:
     status_cmd.add_argument("--out", help="write to this file instead of standard output")
     status_cmd.add_argument("--since", type=_instant, help="the fresh run ignores events before")
     status_cmd.add_argument("--until", type=_instant, help="the fresh run ignores events after")
+    status_cmd.add_argument(
+        "--as-of",
+        type=_day,
+        metavar="DATE",
+        help="count review dates as overdue or upcoming from this day rather than today",
+    )
+    status_cmd.add_argument(
+        "--fail-on-overdue",
+        action="store_true",
+        help="exit 1 when an approval is overdue for review, so a scheduled CI job fails on it",
+    )
 
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
@@ -1612,6 +1746,7 @@ def main(argv: list[str] | None = None) -> int:
                 vocabulary_path=args.vocabulary,
                 activities_path=args.activities,
                 tags_paths=args.tags,
+                review_by=args.review_by,
             )
         if args.command == "reproduce":
             return _reproduce(args.record, out=args.out)
@@ -1636,12 +1771,25 @@ def main(argv: list[str] | None = None) -> int:
                     regenerate_as=args.by.strip() if args.regenerate else None,
                     fmt=args.fmt,
                     out=args.out,
+                    today=args.as_of,
+                    fail_on_overdue=args.fail_on_overdue,
                 )
             if args.fmt == "json":
                 return _currency(
-                    args.directory, source=None, config_path=args.config, fmt="json", out=args.out
+                    args.directory,
+                    source=None,
+                    config_path=args.config,
+                    fmt="json",
+                    out=args.out,
+                    today=args.as_of,
+                    fail_on_overdue=args.fail_on_overdue,
                 )
-            return _status(args.directory, config_path=args.config)
+            return _status(
+                args.directory,
+                config_path=args.config,
+                today=args.as_of,
+                fail_on_overdue=args.fail_on_overdue,
+            )
         if args.command == "diff":
             return _diff(args.before, args.after, fmt=args.fmt, out=args.out, view=args.view)
         if args.command == "ropa":
