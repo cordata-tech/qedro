@@ -29,8 +29,8 @@ difference in processing.
 
 ### As a reviewer's change list
 
-`qedro diff --as changes` prints the same findings grouped by kind, counted, and in
-order of consequence, each saying whether it needs a person to approve
+Since 0.48.0, `qedro diff --as changes` prints the same findings grouped by kind,
+counted, and in order of consequence, each saying whether it needs a person to approve
 the record again ([#43](https://github.com/cordata-tech/qedro/issues/43)):
 
 ```console
@@ -331,8 +331,8 @@ than reading as a platform where every job stopped. A fresh run over a different
 or window says so above its findings, since an activity missing from one may never
 have been in it.
 
-Below the states, each record says whether its approval still covers the fresh run, by
-the same rule as `qedro diff --as changes`: the fields a sign-off covers
+Since 0.48.0, below the states, each record says whether its approval still covers the
+fresh run, by the same rule as `qedro diff --as changes`: the fields a sign-off covers
 ([#97](https://github.com/cordata-tech/qedro/issues/97)). The two answers differ in both
 directions. Every activity can be up to date while the approval no longer covers the
 record, because a sign-off also covers fields outside the activities, such as the

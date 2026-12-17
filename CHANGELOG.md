@@ -8,6 +8,13 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.48.0 — 2026-12-17
+
+A reviewer can see which changes between two versions of a record need a person to
+approve it again, and `qedro status --against` says whether each approval still covers
+what runs, by the fields a sign-off covers. No existing approval reopens, and the JSON
+of `qedro status` only gains fields.
+
 - **`qedro diff --as changes` is a reviewer's change list** (#43): the same findings as
   the activity view, grouped by kind, counted and in order of consequence, in text,
   markdown, JSON and xlsx. Each change says whether it needs re-approval, which it does
