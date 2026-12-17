@@ -2355,6 +2355,7 @@ def _(record: changes_module.ChangeList, *, indent: int = 2) -> str:
             "needed": record.needing,
             "of": record.count,
             "rule": changes_module.RULE,
+            "says": _covered_line(record),
         },
         "kinds": [
             {

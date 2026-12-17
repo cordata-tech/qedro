@@ -184,6 +184,8 @@ def change_json(change: Change, cause: Attribution | None = None) -> dict[str, A
 def reapproval_json(result: RecordCheck) -> dict[str, Any] | None:
     """Whether the approval covers the fresh run, as `qedro diff --as changes`
     gives it (#97), or `null` where no change list could be made."""
+    from . import render
+
     listing = result.reapproval
     if listing is None:
         return None
@@ -192,6 +194,8 @@ def reapproval_json(result: RecordCheck) -> dict[str, Any] | None:
         "needed": listing.needing,
         "of": listing.count,
         "other_covered_changes": list(listing.others),
+        # The sentence the text prints, so a console says it as qedro does.
+        "says": render._covered_line(listing),
     }
 
 

@@ -64,7 +64,8 @@ one of those is listed on its own lines.
 
 The JSON (`--format json`) gives each kind with its count and its changes, each with
 `needs_reapproval`, and `reapproval` with whether the earlier record's approval covers
-the later one and the rule in words; `--out changes.xlsx` gives a sheet with a row per
+the later one, the sentence the text prints (`says`) and the rule in words;
+`--out changes.xlsx` gives a sheet with a row per
 change that filters on either. A register has no sign-off, so `--as changes` compares
 two Art. 30 records only.
 
@@ -418,8 +419,8 @@ $ qedro sign records/fraud.next.json --as "Erika Mustermann" --state approved
 its verdict and sign-off, and with `--against` each activity's state and what changed,
 in the words the text uses, for a reader such as a console that shows which signed
 records have gone stale. Each change carries `needs_reapproval`, each record's `check`
-carries `reapproval` (`covered`, `needed`, `of` and `other_covered_changes`, or `null`
-where no comparison could be made), and the document's `not_covered` counts the records
+carries `reapproval` (`covered`, `needed`, `of`, `other_covered_changes`, and `says`,
+the sentence the text prints; or `null` where no comparison could be made), and the document's `not_covered` counts the records
 whose approval no longer covers the fresh run.
 
 The document also lists everything in the directory, whatever its kind, so a reader

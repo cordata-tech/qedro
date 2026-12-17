@@ -283,6 +283,10 @@ class TestWhetherTheApprovalStillCovers:
             changes["reapproval"]["of"],
         )
         assert reapproval["other_covered_changes"] == changes["other_covered_changes"]
+        # The sentence qedro prints, for the console to show as it is.
+        assert reapproval["says"] == changes["reapproval"]["says"].replace(
+            "fresh.json", "the fresh run"
+        )
         by_status = Counter(
             (a["key"], c["field"], c["kind"], c["needs_reapproval"])
             for a in record["check"]["activities"]

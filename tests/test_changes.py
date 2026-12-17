@@ -190,6 +190,8 @@ class TestGroupedAndCounted:
             "needed": 15,
             "of": 15,
             "rule": changes.RULE,
+            "says": "An approval of before.json does not cover after.json: all 15 changes need "
+            "a person to look again.",
         }
 
 
