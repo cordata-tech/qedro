@@ -40,6 +40,7 @@ from . import deployer as deployer_module
 from . import erasure as erasure_module
 from . import provenance as provenance_module
 from . import quality as quality_module
+from .config import DEFAULT_KEYS
 from .errors import UsageError
 from .ropa import ART30_ASSERTED_ONLY, ART30_COVERED, ART30_ITEMS, Activity, Record
 from .scope import Scope
@@ -914,6 +915,19 @@ def _activity_json(activity: Activity) -> dict[str, object]:
             "value": activity.legal_basis.value,
             "provenance": str(activity.legal_basis.provenance),
             "unrecognised": activity.legal_basis.unrecognised,
+        },
+        # Where the mapping file states each field it supplies (#50): a rule
+        # (`system`, by its pattern), a domain's default or the organisation's;
+        # null for a field it does not supply. Beside the fields a sign-off covers
+        # rather than inside them, so a value that moves from a rule to a default
+        # unchanged reopens no approval.
+        "stated": {
+            key: (
+                {"level": s.level, "name": s.name or None, "line": s.line}
+                if (s := activity.stated.get(key))
+                else None
+            )
+            for key in DEFAULT_KEYS
         },
         "reads": list(activity.inputs),
         "writes": list(activity.outputs),

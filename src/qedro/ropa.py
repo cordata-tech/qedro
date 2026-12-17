@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from . import references as references_module
 from . import scope, words
 from . import stack as stack_module
-from .config import Config, Controller, Rule
+from .config import DEFAULT_KEYS, SYSTEM, Config, Controller, Rule, Stated
 from .events import Event
 from .mark import Completeness
 from .references import References
@@ -141,6 +141,9 @@ class Sourced:
     #: last run that did (#66), so the explanation does not say it never emitted
     #: one. Not in the JSON, so not in what a sign-off covers.
     last_emitted: str = field(default="", compare=False)
+    #: For a mapped value, the level that states it: a rule, a domain's default or
+    #: the organisation's (#50). `None` for every other provenance.
+    stated: Stated | None = field(default=None, compare=False)
 
     def __bool__(self) -> bool:
         return bool(self.value)
@@ -214,6 +217,14 @@ class Activity:
     #: in: what the recipients and security measures rest on (#48).
     rule: Rule | None = field(default=None, compare=False)
     mapping: str = field(default="", compare=False)
+    #: Where the mapping file states each field it supplies, `purpose`,
+    #: `legal_basis`, `recipients` and `security_measures`: the job's rule, its
+    #: domain's default or the organisation's (#50). A field it does not supply
+    #: is not a key.
+    stated: Mapping[str, Stated] = field(default_factory=dict, compare=False)
+    #: Every level of the mapping file that applies to the job, lowest first,
+    #: whether or not it sets anything, so an explanation names what it consulted.
+    levels: tuple[Stated, ...] = field(default=(), compare=False)
 
     @property
     def key(self) -> str:
@@ -674,14 +685,43 @@ def _activity(
 ) -> Activity:
     first = events[0]
     rule = config.rule_for(first.job.namespace, first.job.name)
+    domain = config.domain_for(first.job.namespace, rule)
+    # A rule that leaves the job out says nothing else about it, and no default
+    # describes a job that is not an activity of the record (#65).
+    mapped = {
+        key: found
+        for key in DEFAULT_KEYS
+        if not (rule and rule.out_of_scope) and (found := config.stated(key, rule, domain))
+    }
 
     facet, carrier, stopped = _declaration(events)
     purpose = _sourced(
-        "purpose", facet, rule, vocabulary, carrier.run.run_id, config.origin, stopped
+        "purpose",
+        facet,
+        mapped.get("purpose"),
+        vocabulary,
+        carrier.run.run_id,
+        config.origin,
+        stopped,
     )
     legal_basis = _sourced(
-        "legal_basis", facet, rule, vocabulary, carrier.run.run_id, config.origin, stopped
+        "legal_basis",
+        facet,
+        mapped.get("legal_basis"),
+        vocabulary,
+        carrier.run.run_id,
+        config.origin,
+        stopped,
     )
+    recipients = mapped.get("recipients")
+    security_measures = mapped.get("security_measures")
+    # Where each field the mapping file supplies is stated. A purpose or legal
+    # basis an emitted facet supplied is not, though a rule states one too.
+    stated = {
+        key: where for key, (_, where) in mapped.items() if key not in ("purpose", "legal_basis")
+    } | {
+        key: s.stated for key, s in (("purpose", purpose), ("legal_basis", legal_basis)) if s.stated
+    }
 
     times = [e.event_time for e in events if e.event_time is not None]
     runs = {e.run.run_id for e in events if e.run.run_id}
@@ -702,9 +742,9 @@ def _activity(
         name=first.job.name,
         classification=classification,
         unclassified=unclassified,
-        recipients=rule.recipients if rule else (),
-        security_measures=rule.security_measures if rule else (),
-        domain=config.domain_for(first.job.namespace, rule),
+        recipients=tuple(recipients[0]) if recipients else (),
+        security_measures=tuple(security_measures[0]) if security_measures else (),
+        domain=domain,
         domain_guessed=config.domain_guessed(rule),
         purpose=purpose,
         legal_basis=legal_basis,
@@ -717,6 +757,8 @@ def _activity(
         stack=stack or Stack(),
         rule=rule,
         mapping=config.origin,
+        stated=stated,
+        levels=config.levels(rule, domain),
     )
 
 
@@ -922,7 +964,7 @@ def _declaration(
 def _sourced(
     key: str,
     facet: Mapping[str, object],
-    rule: Rule | None,
+    mapped: tuple[str | tuple[str, ...], Stated] | None,
     vocabulary: Vocabulary,
     run: str = "",
     origin: str = "",
@@ -930,6 +972,8 @@ def _sourced(
 ) -> Sourced:
     """Facet first, mapping second, nothing third. The order is the point.
 
+    *mapped* is what the mapping file states for the field and where, from
+    `Config.stated`: the job's rule, its domain's default or the organisation's.
     *stopped* is the last event that carried a facet, for a job that has stopped
     declaring; it is named on a mapped or absent value it emitted before."""
     emitted = facet.get(key)
@@ -939,16 +983,18 @@ def _sourced(
 
     before = (stopped.job_facet(FACET) or {}).get(key) if stopped else None
     last_emitted = stopped.run.run_id if stopped and isinstance(before, str) and before else ""
-    mapped = getattr(rule, key, "") if rule else ""
-    if rule and isinstance(mapped, str) and mapped:
+    value, where = mapped if mapped is not None else ("", None)
+    if where is not None and isinstance(value, str):
         return Sourced(
-            mapped,
+            value,
             Provenance.MAPPING,
-            vocabulary.unrecognised(key, mapped),
-            rule=rule.pattern,
+            vocabulary.unrecognised(key, value),
+            # The pattern of a rule; a default has none, and `stated` says which.
+            rule=where.name if where.level == SYSTEM else "",
             file=origin,
-            line=rule.line,
+            line=where.line,
             last_emitted=last_emitted,
+            stated=where,
         )
 
     # Nothing to point at but where a rule would have been: the mapping file,

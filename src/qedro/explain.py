@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .config import DOMAIN, SYSTEM, Stated
 from .references import Reference, References
 from .ropa import Provenance, Sourced
 
@@ -65,6 +66,46 @@ def _vocabulary(sourced: Sourced, label: str, vocabulary: str) -> str:
     return f" `{sourced.value}` is not a {label} the `{vocabulary}` vocabulary defines."
 
 
+def _clauses(parts: Sequence[str]) -> str:
+    """Clauses joined in a sentence: *a*, *a and b*, *a, b, and c*."""
+    if len(parts) <= 2:
+        return " and ".join(parts)
+    return ", ".join(parts[:-1]) + f", and {parts[-1]}"
+
+
+def _series(parts: Sequence[str]) -> str:
+    """Clauses that follow a first one in the sentence: *and a*, *a, and b*."""
+    return ", ".join(parts[:-1]) + f", and {parts[-1]}" if len(parts) > 1 else f"and {parts[0]}"
+
+
+def _link(where: Stated, file: str) -> Link:
+    """A rule is a `rule` link by its pattern; a default is the key it is under."""
+    if where.level == SYSTEM:
+        return Link("rule", where.name, file, where.line)
+    key = f"domains.{where.name}" if where.level == DOMAIN else "defaults"
+    return Link("file", key, file, where.line)
+
+
+def _below(activity: Activity, where: Stated, subject: str) -> str:
+    """Why a default supplied a value: every level below it that applies to the
+    job, and that it sets none, or that no rule matches *subject* at all (#50)."""
+    parts = [] if activity.rule is not None else [f"no rule matches {subject}"]
+    for level in activity.levels:
+        if level == where:
+            break
+        parts.append(f"{level} sets none")
+    return _clauses(parts)
+
+
+def _defaults_silent(activity: Activity) -> tuple[list[str], list[Link]]:
+    """The defaults that apply to a job, each said to set none, for a value that
+    nothing states."""
+    levels = [level for level in activity.levels if level.level != SYSTEM]
+    return [f"{level} sets none" for level in levels], [
+        _link(level, activity.mapping) for level in levels
+    ]
+
+
 def _window(activity: Activity) -> str:
     n = activity.runs
     times = "once" if n == 1 else f"{n} times"
@@ -104,6 +145,16 @@ def activity_value(
         if sourced.last_emitted
         else f"emitted no {label} in a `processing` facet"
     )
+    stated = sourced.stated
+    if sourced.provenance is Provenance.MAPPING and stated and stated.level != SYSTEM:
+        # A domain's or the organisation's default (#50): which one, and why it
+        # applied, so a reviewer sees how general the assertion was.
+        return Explanation(
+            f"Asserted in {_at(sourced.file, sourced.line)}, {stated}, because `{job}` "
+            f"{none}, and {_below(activity, stated, 'it')}.{tail}",
+            answers,
+            (_link(stated, sourced.file),),
+        )
     if sourced.provenance is Provenance.MAPPING:
         return Explanation(
             f"Asserted in {_at(sourced.file, sourced.line)}, rule `{sourced.rule}`, because "
@@ -112,37 +163,44 @@ def activity_value(
             (Link("rule", sourced.rule, sourced.file, sourced.line),),
         )
 
-    # Absent. Say which source was looked at and found silent, and nothing else.
+    # Absent. Say which sources were looked at and found silent, and nothing else.
+    links: list[Link] = []
     if activity.rule is not None:
         rule = activity.rule
-        where = (
-            f"the rule that matches it in {_at(activity.mapping, rule.line)}, "
-            f"`{rule.pattern}`, sets none"
-        )
-        links: tuple[Link, ...] = (Link("rule", rule.pattern, activity.mapping, rule.line),)
+        at = _at(activity.mapping, rule.line)
+        parts = [f"the rule that matches it in {at}, `{rule.pattern}`, sets none"]
+        links.append(Link("rule", rule.pattern, activity.mapping, rule.line))
     elif activity.mapping:
-        where = f"no rule in {activity.mapping} matches it"
-        links = ()
+        parts = [f"no rule in {activity.mapping} matches it"]
     else:
-        where = "there is no mapping file"
-        links = ()
+        parts = ["there is no mapping file"]
+    silent, silent_links = _defaults_silent(activity)
+    emitted = none if sourced.last_emitted else "emitted none in a `processing` facet"
     return Explanation(
-        f"Nothing states a {label}: `{job}` "
-        + (none if sourced.last_emitted else "emitted none in a `processing` facet")
-        + f", and {where}.",
+        f"Nothing states a {label}: `{job}` {emitted}, {_series([*parts, *silent])}.",
         answers,
-        links,
+        (*links, *silent_links),
     )
 
 
 def activity_list(
     activity: Activity, field_name: str, values: tuple[str, ...], *, references: References
 ) -> Explanation:
-    """Recipients or security measures of a job: only ever from a mapping rule."""
+    """Recipients or security measures of a job: only ever from the mapping file,
+    by a rule or a domain's or the organisation's default."""
     label = LABELS[field_name]
     job = activity.key
     answers = references.answers(field_name)
     rule = activity.rule
+    stated = activity.stated.get(field_name)
+    if values and stated is not None and stated.level != SYSTEM:
+        return Explanation(
+            f"Asserted in {_at(activity.mapping, stated.line)}, {stated}, since "
+            f"{_below(activity, stated, f'`{job}`')}. Lineage carries no {label}, so they "
+            "can only be asserted.",
+            answers,
+            (_link(stated, activity.mapping),),
+        )
     if values and rule is not None:
         return Explanation(
             f"Asserted in {_at(activity.mapping, rule.line)}, rule `{rule.pattern}`. Lineage "
@@ -150,12 +208,14 @@ def activity_list(
             answers,
             (Link("rule", rule.pattern, activity.mapping, rule.line),),
         )
+    silent, silent_links = _defaults_silent(activity)
+    also = f", {_series(silent)}" if silent else ""
     if rule is not None:
         return Explanation(
             f"The rule that matches `{job}` in {_at(activity.mapping, rule.line)}, "
-            f"`{rule.pattern}`, names no {label}.",
+            f"`{rule.pattern}`, names no {label}{also}.",
             answers,
-            (Link("rule", rule.pattern, activity.mapping, rule.line),),
+            (Link("rule", rule.pattern, activity.mapping, rule.line), *silent_links),
         )
     where = (
         f"no rule in {activity.mapping} matches it"
@@ -163,8 +223,9 @@ def activity_list(
         else "there is no mapping file"
     )
     return Explanation(
-        f"Nothing names {label} for `{job}`: lineage carries none, and {where}.",
+        f"Nothing names {label} for `{job}`: lineage carries none, {_series([where, *silent])}.",
         answers,
+        tuple(silent_links),
     )
 
 

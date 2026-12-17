@@ -306,8 +306,8 @@ Where each value came from
       Asserted in demo/qedro.yaml (line 37), rule acme.fraud/transactions-*, because acme.fraud/transactions-scored-daily emitted no purpose in a processing facet. (Art. 30(1)(b) GDPR)
 ```
 
-An explanation names the run whose event carried a value, or the mapping rule and its
-line, or the declaration, and never judges whether the value is the right one. Text
+An explanation names the run whose event carried a value, or the mapping rule or default
+and its line, or the declaration, and never judges whether the value is the right one. Text
 and Markdown add them with `--explain`, to stay readable without. JSON carries them
 under `explain`, the PDF as footnotes under each activity, and the workbook on an
 Explanations sheet; all three quote the regulation's wording once. The requirements
@@ -447,6 +447,60 @@ jobs:
   "dbt/*orders*":
     domain: orders
 ```
+
+### Defaults for the organisation and for a domain
+
+A purpose, a legal basis, recipients and security measures can be stated once for every
+job, under `defaults:`, or for the jobs of one domain, by writing `domains:` as a mapping
+of each domain to its defaults instead of a list
+([#50](https://github.com/cordata-tech/qedro/issues/50)):
+
+```yaml
+defaults:           # the organisation: every job, unless something below sets the field
+  legal_basis: legitimate-interest
+  security_measures:
+    - access through the platform's single sign-on
+
+domains:            # still the domains in scope; each may set defaults for its jobs
+  billing:
+    purpose: invoicing
+    legal_basis: contract
+  fraud:            # in scope, with no defaults of its own
+
+jobs:               # a rule, for the jobs its pattern matches
+  "acme.billing/dunning-*":
+    purpose: debt-collection
+    legal_basis: legitimate-interest
+```
+
+Each field comes from the lowest level that sets it: the job's rule, then its domain's
+default, then the organisation's, and an emitted facet before all three. So
+`acme.billing/dunning-weekly` above takes its purpose and legal basis from its rule and
+its security measures from the organisation, and `acme.billing/invoices-nightly` takes
+`invoicing` and `contract` from `billing`. A list is replaced rather than added to: a rule
+that names recipients names all of them. The domain is the one the record gives the job,
+a rule's `domain:` or the guess from its namespace, so a job no rule matches still takes
+its domain's defaults when the guess places it there. Neither level may set `domain` or
+`out_of_scope`, which are said of a job rather than of many, and a job a rule leaves out
+takes no defaults.
+
+A default is an assertion like a rule, whatever level states it: the value's provenance
+is `mapping`, and it withholds the mark exactly as a rule's would. A default also does
+not count as saying what a job with no datasets is, which only a rule for that job does.
+The record names the level each value came from, in its explanation in every format and
+under `stated` in the JSON, beside the fields a sign-off covers, so a value that moves
+from a rule to a default unchanged reopens no approval:
+
+```console
+$ qedro ropa acme/lineage --config qedro.yaml --explain
+  ...
+  acme.billing/invoices-nightly
+    Purpose: invoicing
+      Asserted in qedro.yaml (line 11), the billing domain's default, because acme.billing/invoices-nightly emitted no purpose in a processing facet, and no rule matches it. (Art. 30(1)(b) GDPR)
+```
+
+`qedro diff --as changes` traces a changed value to the default that now supplies it,
+and to the commit that last changed it, as it does for a rule.
 
 ## The vocabulary is a document, not an enum
 

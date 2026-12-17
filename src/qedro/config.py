@@ -1,6 +1,6 @@
 """`qedro.yaml` — the controller, the scope, and the mapping fallback.
 
-Four things live here, and only the first is required:
+Five things live here, and only the first is required:
 
     controller:            # who the record belongs to. Art. 30(1)(a).
       name: ACME GmbH
@@ -10,6 +10,10 @@ Four things live here, and only the first is required:
       - fraud              # anything was emitted for it. Naming a domain that
       - marketing          # produced no lineage is how the silence becomes
                            # visible instead of invisible.
+
+    defaults:              # what every job gets that nothing lower sets (#50);
+      legal_basis: legitimate-interest  # `domains:` written as a mapping, each
+                           # name to its own, sets a domain's
 
     jobs:                  # the fallback, for pipelines that emit no facet
       "cordata.fraud/*":
@@ -33,6 +37,10 @@ facet is evidence produced by the thing that ran. The projection keeps the two
 apart all the way to the output, and any use of this file withholds the
 tombstone. That is not a limitation to be engineered away — it is the file
 being honest about what it is.
+
+A field comes from the lowest level that sets it: a job's rule, then its
+domain's default, then the organisation's. Each is an assertion all the same,
+and the record names the level, so a reviewer sees how general it was.
 
 Patterns are fnmatch, tried against ``namespace/name`` first and then the bare
 name, with **first match in file order winning**. Order in the document is the
@@ -74,6 +82,17 @@ RULE_KEYS = frozenset(
 #: What an out-of-scope rule may not also say: each describes the job as an
 #: activity of this record, which the rule says it is not.
 NOT_WITH_OUT_OF_SCOPE = ("purpose", "legal_basis", "recipients", "security_measures")
+
+#: What the organisation (`defaults:`) and a domain (`domains: {name: …}`) may set
+#: for the jobs below them (#50). Not `domain`, which is what places a job under a
+#: domain's defaults, and not `out_of_scope`, which is said of a job, never of all.
+DEFAULT_KEYS = ("purpose", "legal_basis", "recipients", "security_measures")
+
+#: The levels a mapped value can be stated at, lowest first: a rule for a system's
+#: jobs, a domain's default, the organisation's default. The lowest that sets a
+#: field supplies it (#50).
+SYSTEM, DOMAIN, ORGANISATION = "system", "domain", "organisation"
+LEVELS = (SYSTEM, DOMAIN, ORGANISATION)
 
 
 #: The units a period in qedro.yaml is written in, such as `6 months` (#52).
@@ -171,10 +190,51 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Default:
+    """What the organisation or one domain states for every job below it (#50).
+
+    An assertion like any rule, whatever level states it: a value from here is
+    `mapping`, never earns the mark, and is no better evidenced for being stated
+    once for many jobs.
+    """
+
+    level: str
+    #: The domain's name; empty for the organisation.
+    name: str = ""
+    purpose: str = ""
+    legal_basis: str = ""
+    recipients: tuple[str, ...] = ()
+    security_measures: tuple[str, ...] = ()
+    line: int | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class Stated:
+    """Where in the mapping file a value is stated: the level, the rule's pattern
+    or the domain's name, and the line (#50)."""
+
+    level: str
+    name: str = ""
+    line: int | None = None
+
+    def __str__(self) -> str:
+        if self.level == SYSTEM:
+            return f"rule `{self.name}`"
+        if self.level == DOMAIN:
+            return f"the `{self.name}` domain's default"
+        return "the organisation's default"
+
+
+@dataclass(frozen=True)
 class Config:
     controller: Controller = field(default_factory=lambda: Controller(""))
     domains: tuple[str, ...] = ()
     rules: tuple[Rule, ...] = ()
+    #: The organisation's defaults, `defaults:`, and each domain's, from
+    #: `domains:` written as a mapping (#50). Below the rules: a rule that sets a
+    #: field overrides a domain's default for it, and that one the organisation's.
+    organisation: Default | None = None
+    domain_defaults: Mapping[str, Default] = field(default_factory=dict)
     vocabulary: str = ""
     #: The references document: what each field answers in the regulation
     #: (#48). Empty for the shipped GDPR one.
@@ -216,6 +276,39 @@ class Config:
             if rule.matches(namespace, name):
                 return rule
         return None
+
+    def stated(
+        self, key: str, rule: Rule | None, domain: str
+    ) -> tuple[str | tuple[str, ...], Stated] | None:
+        """The value of *key* the mapping file states for a job, and where: its
+        rule first, then its domain's default, then the organisation's; `None`
+        when none of them sets it (#50). *domain* is the job's domain as the record
+        gives it, from `domain_for`.
+
+        Field by field, so a rule that sets only a purpose leaves the legal basis
+        to the domain. A list is replaced rather than added to: a rule that names
+        recipients names all of them.
+        """
+        for source, where in self._levels(rule, domain):
+            value = getattr(source, key)
+            if value:
+                return value, where
+        return None
+
+    def levels(self, rule: Rule | None, domain: str) -> tuple[Stated, ...]:
+        """Every level that applies to a job, lowest first, whether or not it sets
+        anything: so an explanation can name each one it consulted."""
+        return tuple(where for _, where in self._levels(rule, domain))
+
+    def _levels(self, rule: Rule | None, domain: str) -> list[tuple[Rule | Default, Stated]]:
+        out: list[tuple[Rule | Default, Stated]] = []
+        if rule is not None:
+            out.append((rule, Stated(SYSTEM, rule.pattern, rule.line)))
+        if (default := self.domain_defaults.get(domain)) is not None:
+            out.append((default, Stated(DOMAIN, default.name, default.line)))
+        if self.organisation is not None:
+            out.append((self.organisation, Stated(ORGANISATION, "", self.organisation.line)))
+        return out
 
     def domain_for(self, namespace: str, rule: Rule | None = None) -> str:
         """Which domain a job in *namespace* belongs to.
@@ -284,6 +377,7 @@ def parse(text: str, *, origin: str = "qedro.yaml") -> Config:
         origin=origin,
         lines=document.lines(text, origin=origin, key="jobs"),
         top=document.lines(text, origin=origin, key=None),
+        domain_lines=document.lines(text, origin=origin, key="domains"),
     )
 
 
@@ -293,20 +387,28 @@ def _build(
     origin: str,
     lines: Mapping[str, int] | None = None,
     top: Mapping[str, int] | None = None,
+    domain_lines: Mapping[str, int] | None = None,
 ) -> Config:
     # An empty file is a legitimate thing to commit — a placeholder somebody
     # will fill in — and is not worth an error.
     if raw is None:
         return Config(controller=Controller("", file=origin), origin=origin)
 
+    domains, domain_defaults = _domains(raw.get("domains"), origin, domain_lines or {})
     return Config(
         controller=replace(
             _controller(raw.get("controller"), origin),
             file=origin,
             line=(top or {}).get("controller"),
         ),
-        domains=_domains(raw.get("domains"), origin),
+        domains=domains,
         rules=_rules(raw.get("jobs"), origin, lines or {}),
+        organisation=_default(
+            raw.get("defaults"), ORGANISATION, "", "`defaults`", origin, (top or {}).get("defaults")
+        )
+        if raw.get("defaults") is not None
+        else None,
+        domain_defaults=domain_defaults,
         vocabulary=_str(raw.get("vocabulary")),
         references=_str(raw.get("references")),
         checks=_str(raw.get("checks")),
@@ -380,14 +482,66 @@ def _controller(raw: Any, origin: str) -> Controller:
     )
 
 
-def _domains(raw: Any, origin: str) -> tuple[str, ...]:
+def _domains(
+    raw: Any, origin: str, lines: Mapping[str, int]
+) -> tuple[tuple[str, ...], dict[str, Default]]:
+    """The domains in scope, and the defaults any of them sets (#50).
+
+    A list names the domains; a mapping names them as its keys, each with the
+    defaults for its jobs, or nothing (`marketing:`) for a domain that sets none.
+    """
     if raw is None:
-        return ()
+        return (), {}
     if isinstance(raw, str):
-        return (raw.strip(),)
-    if not isinstance(raw, list):
-        raise ConfigError(f"`domains` in {origin} should be a list")
-    return tuple(d.strip() for d in raw if isinstance(d, str) and d.strip())
+        return (raw.strip(),), {}
+    if isinstance(raw, list):
+        return tuple(d.strip() for d in raw if isinstance(d, str) and d.strip()), {}
+    if not isinstance(raw, Mapping):
+        raise ConfigError(
+            f"`domains` in {origin} should be a list of names, or a mapping of each "
+            "name to its defaults"
+        )
+    names: list[str] = []
+    defaults: dict[str, Default] = {}
+    for name, spec in raw.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ConfigError(f"`domains` in {origin} has an entry with no name")
+        names.append(name.strip())
+        if spec is not None:
+            defaults[name.strip()] = _default(
+                spec, DOMAIN, name.strip(), f"`domains: {name}`", origin, lines.get(name)
+            )
+    return tuple(names), defaults
+
+
+def _default(raw: Any, level: str, name: str, what: str, origin: str, line: int | None) -> Default:
+    """`defaults:` or one domain's entry: the fields every job below it gets."""
+    if not isinstance(raw, Mapping):
+        raise ConfigError(
+            f"{what} in {origin} should be a mapping of {', '.join(DEFAULT_KEYS)} to values"
+        )
+    unknown = sorted(set(raw) - set(DEFAULT_KEYS))
+    if unknown:
+        said = {
+            "domain": "a job's domain is set by its rule under `jobs:`",
+            "out_of_scope": "leaving a job out is said of that job, under `jobs:`",
+        }
+        why = "; ".join(said[k] for k in unknown if k in said)
+        raise ConfigError(
+            f"{what} in {origin} has unknown keys: {', '.join(unknown)}. "
+            f"Allowed: {', '.join(DEFAULT_KEYS)}" + (f" ({why})" if why else "")
+        )
+    return Default(
+        level=level,
+        name=name,
+        purpose=_str(raw.get("purpose")),
+        legal_basis=_str(raw.get("legal_basis")),
+        recipients=_list(raw.get("recipients"), f"`recipients` in {what} in {origin}"),
+        security_measures=_list(
+            raw.get("security_measures"), f"`security_measures` in {what} in {origin}"
+        ),
+        line=line,
+    )
 
 
 def _rules(raw: Any, origin: str, lines: Mapping[str, int]) -> tuple[Rule, ...]:

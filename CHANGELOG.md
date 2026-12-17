@@ -8,6 +8,15 @@ before `1.0`.
 
 ## Unreleased
 
+- **Defaults for the organisation and for a domain in `qedro.yaml`** (#50): `defaults:`
+  states a purpose, a legal basis, recipients or security measures for every job, and
+  `domains:` written as a mapping states them for one domain's jobs. Each field comes from
+  the job's rule, then its domain's default, then the organisation's, and an emitted
+  facet still comes first. A default is an assertion like a rule and withholds the mark
+  the same way. The explanation of each value names the level it came from in every
+  format, and the JSON gains `stated` on each activity, outside what a sign-off covers, so
+  no existing approval reopens. `domains:` as a list reads as before.
+
 ## 0.50.0 — 2026-12-17
 
 `qedro status` lists what is due for review: approvals whose review date has passed or

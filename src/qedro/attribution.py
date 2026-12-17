@@ -33,6 +33,7 @@ from datetime import datetime
 
 from . import compare, history
 from .compare import Change
+from .config import SYSTEM, Stated
 from .events import Event
 from .provenance import _code
 from .ropa import FACET, Activity, Provenance, Record
@@ -213,20 +214,26 @@ def _from_run(
     )
 
 
-def _rule(activity: Activity, what: str) -> Attribution | None:
-    rule = activity.rule
-    if rule is None:
-        return None
+def _rule(activity: Activity, what: str, key: str = "") -> Attribution | None:
+    """The mapping file's statement of *key* for the job, and when it last changed:
+    the job's rule, or the domain's or the organisation's default that supplied the
+    field (#50). Without a *key*, the job's rule."""
+    stated = activity.stated.get(key) if key else None
+    if stated is None:
+        if activity.rule is None:
+            return None
+        stated = Stated(SYSTEM, activity.rule.pattern, activity.rule.line)
     where = activity.mapping or "the mapping file"
-    at = f" line {rule.line}" if rule.line else ""
-    says = f"{what} the rule `{rule.pattern}` in {where}{at}"
+    at = f" line {stated.line}" if stated.line else ""
+    named = f"the rule `{stated.name}`" if stated.level == SYSTEM else str(stated)
+    says = f"{what} {named} in {where}{at}"
     changed: history.LineChange | None = None
     reason = ""
-    if activity.mapping and rule.line:
-        # The rule's whole block, pattern and the fields under it: a changed
-        # purpose sits on a line of its own below the pattern.
+    if activity.mapping and stated.line:
+        # The whole block, the pattern or key and the fields under it: a changed
+        # purpose sits on a line of its own below it.
         found = history.line_change(
-            activity.mapping, rule.line, history.block_end(activity.mapping, rule.line)
+            activity.mapping, stated.line, history.block_end(activity.mapping, stated.line)
         )
         if isinstance(found, history.LineChange):
             changed = found
@@ -240,9 +247,10 @@ def _rule(activity: Activity, what: str) -> Attribution | None:
     return Attribution(
         MAPPING,
         says,
-        rule=rule.pattern,
+        # A pattern only for a rule; a default is named in `says` and by its line.
+        rule=stated.name if stated.level == SYSTEM else "",
         file=activity.mapping,
-        line=rule.line,
+        line=stated.line,
         rule_change=changed,
         history=reason,
     )
@@ -268,7 +276,7 @@ def _single(change: Change, activity: Activity | None, ctx: Context) -> Attribut
             if before is not None and before.provenance is Provenance.FACET
             else "supplied by"
         )
-        return _rule(activity, lead) or Attribution(
+        return _rule(activity, lead, FACET_KEYS.get(label, "")) or Attribution(
             UNATTRIBUTED, "it comes from the mapping file, and no rule is recorded for it"
         )
     if after.provenance is Provenance.DECLARED:
@@ -428,7 +436,8 @@ def _classification(change: Change, activity: Activity | None, ctx: Context) -> 
 def _listed_by_rule(change: Change, activity: Activity | None) -> Attribution:
     """Recipients, security measures and a mapped domain come from a rule or nowhere."""
     if activity is not None and change.kind != compare.LOST:
-        found = _rule(activity, "listed by")
+        # `security measures` is the field's label; `domain` is a rule's alone.
+        found = _rule(activity, "listed by", change.field.replace(" ", "_"))
         if found is not None:
             return found
     if change.kind == compare.LOST:
