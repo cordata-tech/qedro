@@ -8,6 +8,16 @@ before `1.0`.
 
 ## Unreleased
 
+- **Field checks on each activity of an Art. 30 record** (#51): a legal basis, a
+  retention period, the categories of personal data and of data subjects, and a recipient
+  are stated, every value is in the vocabulary, and the runs cover the period the record
+  is for. Each names the requirement it serves and passes, fails or cannot tell, counted
+  apart, with *cannot tell* never counted as a pass. They are printed after the verdict
+  in every format, never change the mark or its reasons, and are outside what a sign-off
+  covers, so no approval reopens. The set is a document, `checklists/art30.yaml`, and
+  `checks:` in `qedro.yaml` names another. The JSON gains `checks`, the workbook a
+  Checks sheet.
+
 ## 0.48.0 — 2026-12-17
 
 A reviewer can see which changes between two versions of a record need a person to

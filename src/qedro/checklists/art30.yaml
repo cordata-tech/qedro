@@ -1,0 +1,58 @@
+# The field checks an Art. 30 record runs on each activity (#51).
+#
+# This file is DATA, like a vocabulary: qedro loads it at runtime, and an
+# organisation can write its own and point `checks:` in qedro.yaml at it, to add a
+# check or leave one out. A document of its own replaces this one whole.
+#
+# A check is not evidence. Passing every check does not earn the mark, and failing
+# one does not withhold it; the record prints the checks apart from its verdict.
+# Each check says what it looked at, never whether a value is right: "a retention
+# period is stated" can be checked, "the retention period is appropriate" cannot.
+#
+# Each check has:
+#   says         what it checks, as the record prints it
+#   requirement  the id of what it serves, in the references document (`references:`
+#                in qedro.yaml, else the shipped GDPR one)
+#   rule         how it is decided:
+#     stated      every name under `fields` has a value: purpose, legal_basis,
+#                 recipients, security_measures, or a classification key. With
+#                 `absent: cannot tell`, a missing value is "cannot tell" rather than
+#                 a fail, for a field the lineage cannot say is needed.
+#     recognised  every value the activity holds is a term of the vocabulary
+#     window      the activity's runs cover the record's window without a gap longer
+#                 than the job's schedule; "cannot tell" when the events name none
+
+name: qedro's Art. 30 field checks
+
+checks:
+  legal-basis:
+    says: a legal basis is stated
+    requirement: art-6-1
+    rule: stated
+    fields: [legal_basis]
+  retention:
+    says: a retention period is stated
+    requirement: art-30-1-f
+    rule: stated
+    fields: [retention]
+  categories:
+    says: categories of personal data and of data subjects are stated
+    requirement: art-30-1-c
+    rule: stated
+    fields: [data_category, subject_type]
+  recipients:
+    says: a recipient is declared where data leaves the platform
+    requirement: art-30-1-d
+    rule: stated
+    fields: [recipients]
+    # Lineage does not say whether data leaves the platform, so an activity that
+    # declares no recipient may need none.
+    absent: cannot tell
+  window:
+    says: the runs cover the period the record is for
+    requirement: art-5-2
+    rule: window
+  vocabulary:
+    says: every value is in the vocabulary
+    requirement: art-5-2
+    rule: recognised

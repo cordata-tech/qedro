@@ -29,7 +29,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import references as references_module
 from . import scope, words
@@ -552,6 +552,9 @@ class Record:
     signoff: Standing | None = None
     #: What each field answers in the regulation, for the explanations (#48).
     references: References = field(default_factory=References)
+    #: The field checks run on each activity (#51), or `None`. Printed apart from the
+    #: verdict and never read by it: a check is not evidence.
+    checks: Any = None
 
     @property
     def complete(self) -> bool:

@@ -119,12 +119,52 @@ def workbook(record: Record) -> bytes:
 
     _activities(book.active, record)
     _explanations(book.create_sheet("Explanations"), record)
+    if record.checks is not None:
+        _field_checks(book.create_sheet("Checks"), record.checks)
     _requirements(book.create_sheet("Requirements"), record)
     _scope(book.create_sheet("Scope"), record)
 
     buffer = BytesIO()
     book.save(buffer)
     return buffer.getvalue()
+
+
+#: One row per check per activity (#51), so a reviewer can filter on the result.
+CHECK_COLUMNS: tuple[tuple[str, int], ...] = (
+    ("Activity", 38),
+    ("Check", 40),
+    ("Requirement", 20),
+    ("Result", 12),
+    ("What it found", 60),
+)
+
+
+def _field_checks(sheet: Any, checked: Any) -> None:
+    """Every field check's result, passes included, apart from the verdict."""
+    sheet["A1"] = f"Field checks — {checked.checklist.name}"
+    sheet["A1"].font = TITLE
+    sheet["A2"] = checked.summary()
+    sheet["A3"] = checked.CAVEAT
+    sheet["A3"].font = STRONG
+    _header(sheet, CHECK_COLUMNS, row=HEADER_ROW)
+    row = HEADER_ROW
+    for job, results in checked.activities:
+        for result in results:
+            row += 1
+            values = (
+                job,
+                result.check.says,
+                checked.cites[result.check.id],
+                result.outcome,
+                result.found,
+            )
+            for index, value in enumerate(values, start=1):
+                cell = sheet.cell(row=row, column=index, value=value)
+                cell.alignment = WRAP if index in (2, 5) else TOP
+            # Tinted where the check did not pass; the Result cell says which, in words.
+            if result.outcome != "pass":
+                sheet.cell(row=row, column=4).fill = ASSERTED_FILL
+    _filters(sheet, CHECK_COLUMNS, row - HEADER_ROW)
 
 
 def _header(sheet: Any, columns: tuple[tuple[str, int], ...], row: int = 1) -> None:

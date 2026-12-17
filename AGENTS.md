@@ -138,7 +138,8 @@ What has caught real defects in this repository, rather than general advice:
 - `src/qedro/` — one module per projection (`ropa`, `quality`, `provenance`, `erasure`,
   `deployer`), plus `compare` (`qedro diff`), `changes` (`qedro diff --as changes`),
   `signoff` (`qedro sign`), `snapshot`
-  (`qedro sign --freeze`, `qedro reproduce`), `runs` (`qedro events --for`), `staleness`
+  (`qedro sign --freeze`, `qedro reproduce`), `runs` (`qedro events --for`), `checks`
+  (field checks, from `checklists/`), `staleness`
   (`qedro status --against`), `explain`, `render`, `pdf`, `xlsx`, `sources` (reading
   events), `tagexport` (a catalog's tag export, `--tags`) and `config`.
 - `tests/fixtures/` — real captures from dbt, Airflow and Spark. A new emitter's capture,

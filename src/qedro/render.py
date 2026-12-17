@@ -161,8 +161,90 @@ def _(record: Record, *, symbol: bool = True, width: int = 88) -> str:
     out.extend(_scope_text(record.scope, width=width))
     out.append("")
     out.extend(_verdict_text(record, EARNED_ART30, symbol=symbol))
+    out.extend(_field_checks_text(record.checks, width=width))
 
     return "\n".join(out) + "\n"
+
+
+def _not_passed(checked) -> list[tuple[str, list]]:
+    """Each activity with the checks it did not pass, in the record's order."""
+    out = []
+    for job, results in checked.activities:
+        missed = [r for r in results if r.outcome != "pass"]
+        if missed:
+            out.append((job, missed))
+    return out
+
+
+def _field_checks_text(checked, *, width: int) -> list[str]:
+    """The field checks (#51), after the verdict and apart from it."""
+    if checked is None:
+        return []
+    out = ["", f"  Field checks — {checked.checklist.name}"]
+    out += [
+        f"  {line}"
+        for line in _wrap(checked.summary() + "; each pass is counted, not listed", width - 2)
+    ]
+    out += [f"  {line}" for line in _wrap(checked.CAVEAT, width - 2)]
+    for job, missed in _not_passed(checked):
+        out.append(f"    {job}")
+        for r in missed:
+            said = f"{r.check.says} ({checked.cites[r.check.id]}): {r.found}"
+            out += _detail(r.outcome, said, width=width)
+    return out
+
+
+def _field_checks_markdown(checked) -> list[str]:
+    if checked is None:
+        return []
+    out = ["", f"## Field checks — {checked.checklist.name}", ""]
+    out += [
+        checked.summary()[0].upper()
+        + checked.summary()[1:]
+        + "; each pass is counted, not listed.",
+        "",
+    ]
+    out += [f"_{checked.CAVEAT}_", ""]
+    rows = _not_passed(checked)
+    if rows:
+        out += ["| Activity | Check | Result | What it found |", "|---|---|---|---|"]
+        for job, missed in rows:
+            for r in missed:
+                check = f"{r.check.says} ({checked.cites[r.check.id]})"
+                out.append(f"| `{job}` | {check} | {r.outcome} | {r.found} |")
+        out.append("")
+    return out
+
+
+def _field_checks_json(checked) -> dict[str, object] | None:
+    """Every check's result on every activity, passes included."""
+    if checked is None:
+        return None
+    return {
+        "set": checked.checklist.name,
+        "origin": checked.checklist.origin,
+        "counts": checked.counts(),
+        "caveat": checked.CAVEAT,
+        "activities": [
+            {
+                "job": job,
+                "results": [
+                    {
+                        "check": r.check.id,
+                        "says": r.check.says,
+                        "requirement": {
+                            "id": r.check.requirement,
+                            "cite": checked.cites[r.check.id],
+                        },
+                        "result": r.outcome,
+                        "found": r.found,
+                    }
+                    for r in results
+                ],
+            }
+            for job, results in checked.activities
+        ],
+    }
 
 
 #: What each classification key is called in the output, in Art. 30(1) order.
@@ -369,6 +451,7 @@ def _(record: Record) -> str:
     out += _classification_markdown(record)
     out += _scope_markdown(record.scope)
     out += _verdict_markdown(record, "Every activity in this record stands on emitted evidence.")
+    out += _field_checks_markdown(record.checks)
 
     return "\n".join(out)
 
@@ -630,6 +713,9 @@ def _(record: Record, *, indent: int = 2) -> str:
         # explanation is prose built from that, so adding one reopens nothing.
         "explain": _explain_json(record),
         "references": _references_json(record.references),
+        # The field checks (#51): outside what a sign-off covers, and never read
+        # by the verdict above. Present only where checks ran.
+        **({"checks": _field_checks_json(record.checks)} if record.checks is not None else {}),
     }
     return _dumps(payload, record, indent)
 

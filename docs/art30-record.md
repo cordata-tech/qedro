@@ -314,6 +314,64 @@ Explanations sheet; all three quote the regulation's wording once. The requireme
 are a document, `regulations/gdpr.yaml`, loaded at runtime like the vocabulary, and
 `references:` in qedro.yaml points at another one.
 
+## Field checks
+
+The mark answers one question for the whole record. Field checks answer smaller ones
+for each activity, each naming the requirement it serves: is a legal basis stated, a
+retention period, the categories of personal data and of data subjects, a recipient,
+does every value come from the vocabulary, and do the runs cover the period the record
+is for ([#51](https://github.com/cordata-tech/qedro/issues/51)):
+
+```console
+$ qedro ropa demo/lineage --config demo/qedro.yaml
+  ...
+  Field checks — qedro's Art. 30 field checks
+  28 pass, 1 fail, 13 cannot tell, over 7 activities; each pass is counted, not listed
+  Field checks are not evidence: passing them all does not earn the mark, and failing
+  one does not withhold it.
+  ...
+    acme.crm/consent-sync
+    fail          a legal basis is stated (Art. 6(1) GDPR): no legal basis
+    cannot tell   a recipient is declared where data leaves the platform (Art. 30(1)(d)
+                  GDPR): no recipients, and the lineage does not say whether one is
+                  needed
+    cannot tell   the runs cover the period the record is for (Art. 5(2) GDPR): the
+                  events name no schedule for it
+```
+
+Each check passes, fails, or cannot tell, and the three are counted apart; *cannot
+tell* is never counted as a pass. A check says what it looked at and never whether a
+value is right: *a retention period is stated* is checked, *the retention period is
+appropriate* is not offered. Two of the shipped checks often cannot tell:
+
+- **A recipient where data leaves the platform.** Lineage does not say whether an
+  activity's data leaves the platform, so an activity with no recipient declared may
+  need none.
+- **The runs cover the period.** Telling a missed run from a job that runs weekly needs
+  the job's schedule. qedro reads the presets Airflow's run facets name for a DAG
+  (`@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`) and reports a gap longer than
+  one and a half times the schedule, between the window's start, each run and the
+  window's end, as a fail naming the gap. A cron expression, an interval, or no schedule
+  at all is *cannot tell*.
+
+**A check is not evidence.** Passing every check does not earn the mark and failing one
+does not withhold it; the checks are printed after the verdict, apart from it, and are
+outside what a sign-off covers, so adding or changing checks reopens no approval. Text
+and Markdown list each check that did not pass and count the passes; JSON gives every
+result under `checks`, with its requirement's id and citation; the workbook has a
+Checks sheet with a row per check per activity; the PDF lists those that did not pass
+before the regulation's wording. The checks run over activities with lineage, not over
+declared ones.
+
+**The checks are a document**, `checklists/art30.yaml`, loaded at runtime like the
+vocabulary. `checks:` in qedro.yaml names another, which replaces the shipped set whole,
+to add a check or leave one out; the record names the set it ran. A check has a
+sentence (`says`), the id of its requirement in the references document, and a rule:
+`stated` with the fields or classification keys that must have a value, `recognised`,
+or `window`. A `stated` check can set `absent: cannot tell` for a field the lineage
+cannot say is needed. A document that names a rule or a requirement qedro does not
+have is refused with the reason.
+
 ## Output
 
 `--format text|markdown|json|xlsx|pdf`, and `--out` to write a file. The format follows

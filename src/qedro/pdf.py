@@ -1116,6 +1116,36 @@ def _requirements(record: Any) -> list[Flowable]:
     return [*body, table]
 
 
+def _field_checks(record: Any) -> list[Flowable]:
+    """The field checks (#51), apart from the verdict: counted, with each one that did
+    not pass listed by activity, and the caveat that a check is not evidence."""
+    checked = record.checks
+    if checked is None:
+        return []
+    body: list[Flowable] = [
+        _p(f"Field checks — {checked.checklist.name}", HEADING),
+        _p(checked.summary() + "; each pass is counted, not listed.", BODY),
+        _p(checked.CAVEAT, SMALL),
+    ]
+    rows = [
+        [_p(job, CELL), _p(f"{r.check.says} ({checked.cites[r.check.id]})", CELL),
+         _p(r.outcome, CELL), _p(r.found, CELL)]
+        for job, results in checked.activities
+        for r in results
+        if r.outcome != "pass"
+    ]  # fmt: skip
+    if rows:
+        widths = [WIDTH * 0.28, WIDTH * 0.3, WIDTH * 0.12, WIDTH * 0.3]
+        table = Table(rows, colWidths=widths)
+        table.setStyle(
+            TableStyle(
+                [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, RULE)]
+            )
+        )
+        body += [Spacer(1, 4), table]
+    return body
+
+
 def ropa_document(record: Any) -> bytes:
     """An Art. 30 record of processing activities as PDF bytes."""
     controller = record.controller
@@ -1177,6 +1207,7 @@ def ropa_document(record: Any) -> bytes:
         heading = f"{entry.name} — declared, no lineage"
         rows = _explained(_declared_rows(entry), _declared_whys(record, entry))
         body.append(KeepTogether([_p(heading, HEADING), *_activity_table(rows)]))
+    body += _field_checks(record)
     body += _requirements(record)
 
     scope = record.scope

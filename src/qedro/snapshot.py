@@ -64,6 +64,7 @@ from . import (
     tagexport,
     vocabulary,
 )
+from . import checks as checks_module
 from . import config as config_module
 from . import references as references_module
 from .errors import UsageError
@@ -90,6 +91,9 @@ class Inputs:
     config: Path | None = None
     vocabulary: Path | None = None
     references: Path | None = None
+    #: The field checks (#51); not part of what a sign-off covers, and copied so a
+    #: rebuild runs the same ones.
+    checks: Path | None = None
     activities: Path | None = None
     tags: tuple[Path, ...] = ()
     #: How the tag exports were named when the record was built, which its reasons
@@ -113,6 +117,7 @@ class Inputs:
             config=where,
             vocabulary=Path(words) if words else None,
             references=Path(settings.references) if settings.references else None,
+            checks=Path(settings.checks) if settings.checks else None,
             activities=Path(activities) if activities else None,
             tags=tuple(Path(t) for t in tags),
         )
@@ -129,6 +134,7 @@ class Inputs:
             declared=declared.load(self.activities, vocabulary=words) if self.activities else (),
             tags=self._tags(),
             references=references_module.load(self.references),
+            checklist=checks_module.load(self.checks),
         )
 
     def _tags(self) -> tagexport.TagExport | None:
@@ -190,6 +196,7 @@ class Loaded:
     declared: Any
     tags: Any
     references: Any
+    checklist: Any = None
 
     def build(
         self,
@@ -213,6 +220,9 @@ class Loaded:
             references=self.references,
             tags=self.tags,
         )
+        # The field checks (#51), beside the record and outside what it states.
+        if self.checklist is not None:
+            record.checks = checks_module.run(record, self.checklist, events)
         if view == "deployer":
             return deployer.build(record, events, report=report, since=since, until=until)
         return record
@@ -386,7 +396,7 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
 
 def _copy_inputs(staging: Path, inputs: Inputs, files: list[dict[str, str]]) -> dict[str, Any]:
     kept: dict[str, Any] = {}
-    for role in ("config", "vocabulary", "references", "activities"):
+    for role in ("config", "vocabulary", "references", "activities", "checks"):
         path: Path | None = getattr(inputs, role)
         if path is None:
             kept[role] = None
@@ -476,6 +486,7 @@ def rebuild(manifest_path: str | Path) -> Rebuilt:
         config=at(inputs_raw.get("config")),
         vocabulary=at(inputs_raw.get("vocabulary")),
         references=at(inputs_raw.get("references")),
+        checks=at(inputs_raw.get("checks")),
         activities=at(inputs_raw.get("activities")),
         tags=tuple(root / t for t in inputs_raw.get("tags", ())),
         tags_named=inputs_raw.get("tags_named") or "",

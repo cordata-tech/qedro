@@ -131,6 +131,9 @@ class Config:
     #: The references document: what each field answers in the regulation
     #: (#48). Empty for the shipped GDPR one.
     references: str = ""
+    #: The field checks to run on each activity (#51), as a document. Empty for the
+    #: set qedro ships.
+    checks: str = ""
     #: Whether the person who sends a version for sign-off may also approve it
     #: (#47). On unless `signoff: {four_eyes: false}` says one person does both.
     four_eyes: bool = True
@@ -251,6 +254,7 @@ def _build(
         rules=_rules(raw.get("jobs"), origin, lines or {}),
         vocabulary=_str(raw.get("vocabulary")),
         references=_str(raw.get("references")),
+        checks=_str(raw.get("checks")),
         four_eyes=_four_eyes(raw.get("signoff"), origin),
         allowed_signers=_signoff_file(raw.get("signoff"), "allowed_signers", origin),
         revoked_signers=_signoff_file(raw.get("signoff"), "revoked", origin),
