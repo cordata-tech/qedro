@@ -432,7 +432,7 @@ projection and view and the other formats of it beside it under the same name, a
 
 ### When a signed record is due for review
 
-`qedro status` lists review items below the records
+Since 0.50.0, `qedro status` lists review items below the records
 ([#52](https://github.com/cordata-tech/qedro/issues/52)): approvals whose review date has
 passed or is near, and, with `--against`, changes in what runs that are worth a review
 before the next cycle. Each item is *overdue*, *upcoming* or *open*, and names the

@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.50.0 — 2026-12-17
+
+`qedro status` lists what is due for review: approvals whose review date has passed or
+is near, and, with `--against`, changes in what runs that should not wait for the next
+cycle. A trigger opens an item and changes nothing else, so no verdict moves and no
+approval reopens. The exit status is unchanged unless `--fail-on-overdue` is given, and
+the JSON of `qedro status` only gains fields.
+
 - **`qedro status` lists what is due for review** (#52): an approval whose review date has
   passed is overdue, one within 30 days of it upcoming, and with `--against` a change in
   what runs opens an item at once. The changes are a dataset classified as personal
