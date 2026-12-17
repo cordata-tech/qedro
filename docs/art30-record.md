@@ -316,11 +316,11 @@ are a document, `regulations/gdpr.yaml`, loaded at runtime like the vocabulary, 
 
 ## Field checks
 
-The mark answers one question for the whole record. Field checks answer smaller ones
-for each activity, each naming the requirement it serves: is a legal basis stated, a
-retention period, the categories of personal data and of data subjects, a recipient,
-does every value come from the vocabulary, and do the runs cover the period the record
-is for ([#51](https://github.com/cordata-tech/qedro/issues/51)):
+The mark answers one question for the whole record. Since 0.49.0, field checks answer
+smaller ones for each activity, each naming the requirement it serves: is a legal basis
+stated, a retention period, the categories of personal data and of data subjects, a
+recipient, does every value come from the vocabulary, and do the runs cover the period
+the record is for ([#51](https://github.com/cordata-tech/qedro/issues/51)):
 
 ```console
 $ qedro ropa demo/lineage --config demo/qedro.yaml

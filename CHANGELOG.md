@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+## 0.49.0 — 2026-12-17
+
+An Art. 30 record checks each activity's fields against the requirement each one
+serves, and says which pass, which fail and which it cannot tell. The checks sit beside
+the verdict rather than inside it: the mark, its reasons and what a sign-off covers are
+unchanged, so no existing approval reopens. The JSON gains a `checks` key and the
+workbook a Checks sheet.
+
 - **Field checks on each activity of an Art. 30 record** (#51): a legal basis, a
   retention period, the categories of personal data and of data subjects, and a recipient
   are stated, every value is in the vocabulary, and the runs cover the period the record
