@@ -15,6 +15,14 @@ before `1.0`.
   `qedro status`; a covered change `qedro diff` does not compare, such as the controller
   or the verdict, is listed too. For two Art. 30 records; a register is refused, having no
   sign-off.
+- **`qedro status --against` says whether each approval still covers the fresh run**
+  (#97), by the same rule. A record whose activities are all up to date is no longer
+  reported as current when a covered field outside them changed, such as the verdict's
+  reasons; the change is named, the summary counts such records, and `--regenerate`
+  sends them for sign-off again. An activity that is stale only in how its domain was
+  decided says the approval still covers it. The JSON gains `needs_reapproval` on each
+  change, `reapproval` on each record's `check` and `not_covered` on the document;
+  existing fields are unchanged.
 
 ## 0.47.0 — 2026-12-17
 

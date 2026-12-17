@@ -330,6 +330,29 @@ than reading as a platform where every job stopped. A fresh run over a different
 or window says so above its findings, since an activity missing from one may never
 have been in it.
 
+Below the states, each record says whether its approval still covers the fresh run, by
+the same rule as `qedro diff --as changes`: the fields a sign-off covers
+([#97](https://github.com/cordata-tech/qedro/issues/97)). The two answers differ in both
+directions. Every activity can be up to date while the approval no longer covers the
+record, because a sign-off also covers fields outside the activities, such as the
+verdict and its reasons, which a domain added to `qedro.yaml` that produced no lineage
+changes:
+
+```console
+  fraud.json  approved by Erika Mustermann on 2026-11-19, prepared by Max Mustermann on 2026-11-19
+    up to date  acme.billing/dunning-weekly, acme.billing/invoices-nightly, …
+    outside the activities: the verdict or its reasons changed
+    An approval of fraud.json does not cover the fresh run: 1 change of 1 needs a
+    person to look again.
+```
+
+And an activity can be stale while the approval still covers it, when the only change is
+how a domain that stayed the same was decided, from a mapping rule to the job's
+namespace; the record then says *the approval still covers the fresh run*. The summary
+counts the records no longer covered by their approval, and `--regenerate` sends such a
+record for sign-off again even when no activity is stale, naming the covered change in
+the entry's note.
+
 Under each change, a `why:` line gives its cause as far as the fresh run's events and
 files show it ([#49](https://github.com/cordata-tech/qedro/issues/49)):
 
@@ -394,7 +417,10 @@ $ qedro sign records/fraud.next.json --as "Erika Mustermann" --state approved
 `--format json --out records/status.json` writes the same as a document: each record,
 its verdict and sign-off, and with `--against` each activity's state and what changed,
 in the words the text uses, for a reader such as a console that shows which signed
-records have gone stale.
+records have gone stale. Each change carries `needs_reapproval`, each record's `check`
+carries `reapproval` (`covered`, `needed`, `of` and `other_covered_changes`, or `null`
+where no comparison could be made), and the document's `not_covered` counts the records
+whose approval no longer covers the fresh run.
 
 The document also lists everything in the directory, whatever its kind, so a reader
 that cannot list a directory itself, such as the console in a browser, can find each

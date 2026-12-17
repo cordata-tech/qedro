@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import copy
 import json
+from collections import Counter
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from qedro import config, declared, render, ropa, signoff, staleness
 from qedro import vocabulary as vocabulary_module
-from qedro.__main__ import main
+from qedro.__main__ import _print_reapproval, main
 from qedro.sources import read
 
 
@@ -235,3 +237,109 @@ class TestTheJson:
         assert "status.json" not in out and "passed over" not in out
         doc = self.status(signed.parent)
         assert [r["file"] for r in doc["records"]] == ["fraud.json"]
+
+
+class TestWhetherTheApprovalStillCovers:
+    """`status --against` says whether the approval covers the fresh run, as `qedro
+    diff --as changes` does (#97), including a covered change outside the activities."""
+
+    @pytest.fixture
+    def signed(self, tmp_path):
+        path = tmp_path / "records" / "fraud.json"
+        path.parent.mkdir()
+        assert main(["ropa", "demo/lineage-declared", "--config", "demo/qedro.yaml", "--out",
+                     str(path)]) == 0  # fmt: skip
+        signoff.sign(path, by="A Person", state="for sign-off", at=datetime.now(UTC))
+        signoff.sign(path, by="Another Person", state="approved", at=datetime.now(UTC))
+        return path
+
+    @pytest.fixture
+    def silent_domain(self, tmp_path):
+        """demo/qedro.yaml with one more domain in scope, which produces no lineage:
+        the verdict's reasons change, and no activity does."""
+        text = Path("demo/qedro.yaml").read_text(encoding="utf-8")
+        config = tmp_path / "qedro.yaml"
+        config.write_text(text.replace("  - crm\n", "  - crm\n  - payroll\n", 1), encoding="utf-8")
+        return config
+
+    def status_json(self, signed, source, config, tmp_path):
+        out = tmp_path / "status.json"
+        args = ["status", str(signed.parent), "--against", source, "--config", str(config)]
+        assert main([*args, "--format", "json", "--out", str(out)]) == 0
+        return json.loads(out.read_text(encoding="utf-8"))
+
+    def test_the_same_answer_as_diff_as_changes(self, signed, tmp_path):
+        status = self.status_json(signed, "demo/lineage", "demo/qedro.yaml", tmp_path)
+        fresh = tmp_path / "fresh.json"
+        main(["ropa", "demo/lineage", "--config", "demo/qedro.yaml", "--out", str(fresh)])
+        listed = tmp_path / "changes.json"
+        main(["diff", str(signed), str(fresh), "--as", "changes", "--out", str(listed)])
+        changes = json.loads(listed.read_text(encoding="utf-8"))
+        [record] = status["records"]
+        reapproval = record["check"]["reapproval"]
+        assert reapproval["covered"] is changes["reapproval"]["covered"] is False
+        assert (reapproval["needed"], reapproval["of"]) == (
+            changes["reapproval"]["needed"],
+            changes["reapproval"]["of"],
+        )
+        assert reapproval["other_covered_changes"] == changes["other_covered_changes"]
+        by_status = Counter(
+            (a["key"], c["field"], c["kind"], c["needs_reapproval"])
+            for a in record["check"]["activities"]
+            for c in a["changes"]
+        )
+        by_list = Counter(
+            (c["activity"], c["field"], c["change"], c["needs_reapproval"])
+            for kind in changes["kinds"]
+            for c in kind["changes"]
+        )
+        assert by_status == by_list
+        assert status["not_covered"] == 1
+
+    def test_up_to_date_everywhere_and_still_not_covered(
+        self, signed, silent_domain, tmp_path, capsys
+    ):
+        capsys.readouterr()
+        args = ["status", str(signed.parent), "--against", "demo/lineage-declared"]
+        assert main([*args, "--config", str(silent_domain)]) == 0
+        out = capsys.readouterr().out
+        assert "7 up to date, 0 stale, 0 new, 0 blocked" in out
+        assert "outside the activities: the verdict or its reasons changed" in out
+        assert "An approval of fraud.json does not cover the fresh run" in out
+        assert "1 of them is no longer covered by its approval" in out
+        status = self.status_json(signed, "demo/lineage-declared", silent_domain, tmp_path)
+        assert status["records"][0]["check"]["reapproval"]["covered"] is False
+
+    def test_regenerate_sends_it_for_sign_off_naming_the_change(self, signed, silent_domain):
+        args = ["status", str(signed.parent), "--against", "demo/lineage-declared"]
+        args += ["--config", str(silent_domain), "--regenerate", "--as", "A Person"]
+        assert main(args) == 0
+        target = signoff.next_version(signed)
+        assert target.exists()
+        [*_, entry] = signoff.load(signoff.sidecar(target)).entries
+        assert entry.state == "for sign-off"
+        assert entry.note.endswith(": the verdict or its reasons changed")
+
+    def test_the_same_run_is_covered_and_says_nothing_more(self, signed, capsys):
+        capsys.readouterr()
+        args = ["status", str(signed.parent), "--against", "demo/lineage-declared"]
+        assert main([*args, "--config", "demo/qedro.yaml"]) == 0
+        out = capsys.readouterr().out
+        assert "does not cover" not in out and "still covers" not in out
+
+    def test_a_stale_activity_the_approval_still_covers_is_said(self, evidenced, capsys):
+        fresh = copy.deepcopy(evidenced)
+        activity = fresh["activities"][0]
+        activity["domain_source"] = {"mapping": "namespace"}.get(
+            activity["domain_source"], "mapping"
+        )
+        result = staleness.check(evidenced, fresh, origin="fraud.json")
+        assert states(result)[activity["job"]] == staleness.STALE
+        assert result.covered is True
+        written = staleness.check_json(result)
+        assert written["reapproval"]["needed"] == 0
+        [change] = [c for a in written["activities"] for c in a["changes"]]
+        assert change["field"] == "domain" and change["needs_reapproval"] is False
+        capsys.readouterr()
+        _print_reapproval(result)
+        assert "the approval still covers the fresh run" in capsys.readouterr().out

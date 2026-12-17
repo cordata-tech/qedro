@@ -15,6 +15,12 @@ The comparison is `qedro diff`'s (#14), over the fields a record states and
 never its run counts or timestamps, so a job that simply ran again is not
 stale. File-based, as the sign-off is: a signed record and a fresh run are two
 documents, and keeping a history of states is a store's job (#15).
+
+**Whether the approval still covers the fresh run** is `qedro diff --as changes`'
+answer (#43, #97): each change says whether it needs re-approval, and a covered
+change outside the activities, such as the verdict's reasons, is named too. Every
+activity can be up to date while the approval no longer covers the record, and the
+states alone would not say so.
 """
 
 from __future__ import annotations
@@ -22,7 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from . import compare
+from . import changes, compare
 from .attribution import Attribution, Attributor, attribution_json
 from .compare import Change
 from .errors import QedroError
@@ -61,6 +67,15 @@ class RecordCheck:
     #: How far apart the two are in ways that are reported rather than refused —
     #: a different window, a different source — from `qedro diff`.
     cautions: tuple[str, ...] = ()
+    #: The change list between the signed record and the fresh run, which says
+    #: whether the approval still covers it (#97); `None` where none can be made,
+    #: for a blocked comparison or a record that is not an Art. 30 record.
+    reapproval: changes.ChangeList | None = None
+
+    @property
+    def covered(self) -> bool | None:
+        """Whether the signed record's approval covers the fresh run, or `None`."""
+        return None if self.reapproval is None else self.reapproval.covered
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = dict.fromkeys(STATES, 0)
@@ -116,7 +131,16 @@ def check(
         for c in comparison.changes
         if c.kind == compare.ADDED
     ]
-    return RecordCheck(origin, tuple(states), cautions=comparison.comparability.cautions())
+    try:
+        listing = changes.build(comparison)
+    except QedroError:
+        listing = None
+    return RecordCheck(
+        origin,
+        tuple(states),
+        cautions=comparison.comparability.cautions(),
+        reapproval=listing,
+    )
 
 
 def blocked(origin: str, signed: dict[str, Any], reason: str) -> RecordCheck:
@@ -152,6 +176,22 @@ def change_json(change: Change, cause: Attribution | None = None) -> dict[str, A
         "says": says,
         "costs": costs or None,
         "cause": attribution_json(cause) if cause else None,
+        # By the fields a sign-off covers, as `qedro diff --as changes` says (#97).
+        "needs_reapproval": changes.reapprove(change),
+    }
+
+
+def reapproval_json(result: RecordCheck) -> dict[str, Any] | None:
+    """Whether the approval covers the fresh run, as `qedro diff --as changes`
+    gives it (#97), or `null` where no change list could be made."""
+    listing = result.reapproval
+    if listing is None:
+        return None
+    return {
+        "covered": listing.covered,
+        "needed": listing.needing,
+        "of": listing.count,
+        "other_covered_changes": list(listing.others),
     }
 
 
@@ -160,6 +200,7 @@ def check_json(result: RecordCheck) -> dict[str, Any]:
     return {
         "blocked": result.blocked or None,
         "cautions": list(result.cautions),
+        "reapproval": reapproval_json(result),
         "counts": result.counts(),
         "activities": [
             {
