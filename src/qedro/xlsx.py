@@ -1369,3 +1369,78 @@ def _filters(sheet: Any, columns: tuple[tuple[str, int], ...], rows: int) -> Non
         f"A{HEADER_ROW}:{get_column_letter(len(columns))}{max(last, HEADER_ROW)}"
     )
     sheet.freeze_panes = f"A{HEADER_ROW + 1}"
+
+
+# --- the change list (#43) --------------------------------------------------
+
+CHANGES_COLUMNS: tuple[tuple[str, int], ...] = (
+    ("Kind", 30),
+    ("Activity", 38),
+    ("Field", 18),
+    ("Before", 30),
+    ("After", 30),
+    ("What changed", 48),
+    ("Needs re-approval", 12),
+)
+
+
+def changes_workbook(listing: Any) -> bytes:
+    """A change list as ``.xlsx`` bytes: one row per change, its kind first, so a
+    reviewer can filter on the kind or on whether it needs re-approval."""
+    from .render import _covered_line, _what
+
+    comparison = listing.comparison
+    book = Workbook()
+    book.properties.creator = "qedro"
+    book.properties.title = "What changed between two records, by kind"
+    book.properties.description = comparison.scope.OUT_OF_VIEW
+
+    sheet = book.active
+    sheet.title = "Changes"
+    sheet["A1"] = "What changed between two records, by kind"
+    sheet["A1"].font = TITLE
+    sheet["A2"] = f"{comparison.before.origin} → {comparison.after.origin}"
+    sheet["A3"] = _covered_line(listing)
+    sheet["A3"].font = STRONG
+    if not listing.covered:
+        sheet["A3"].fill = ASSERTED_FILL
+    sheet["A4"] = "; ".join(comparison.comparability.cautions())
+    _header(sheet, CHANGES_COLUMNS, row=HEADER_ROW)
+
+    rows: list[tuple[Any, ...]] = []
+    for group in listing.groups:
+        for item in group.listed:
+            change = item.change
+            what = _what(item)
+            rows.append(
+                (
+                    group.kind,
+                    change.entry,
+                    change.label,
+                    str(change.before) if change.before is not None else "",
+                    str(change.after) if change.after is not None else "",
+                    what,
+                    "yes" if item.reapprove else "no",
+                )
+            )
+    for other in listing.others:
+        rows.append(("covered, not compared by qedro diff", "", "", "", "", other, "yes"))
+    for offset, values in enumerate(rows):
+        for index, value in enumerate(values, start=1):
+            cell = sheet.cell(row=HEADER_ROW + 1 + offset, column=index, value=value)
+            cell.alignment = WRAP if index == 6 else TOP
+            if values[-1] == "yes" and index == len(values):
+                cell.fill = ASSERTED_FILL
+    _filters(sheet, CHANGES_COLUMNS, len(rows))
+    rule = HEADER_ROW + len(rows) + 2
+    from .changes import RULE
+
+    sheet.cell(row=rule, column=1, value=RULE).alignment = WRAP
+    sheet.merge_cells(start_row=rule, start_column=1, end_row=rule, end_column=len(CHANGES_COLUMNS))
+    sheet.row_dimensions[rule].height = 64
+
+    _comparison_scope(book.create_sheet("Scope"), comparison)
+
+    buffer = BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()

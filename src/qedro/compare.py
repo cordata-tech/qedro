@@ -151,6 +151,10 @@ class Side:
     complete: bool
     reasons: tuple[str, ...]
     entries: dict[str, Entry]
+    #: What a sign-off of this record would cover, and its hash, as `signoff` makes
+    #: them (#43); empty for a register, or a document qedro cannot sign.
+    statements: Any = None
+    covered: str = ""
 
     @property
     def shape(self) -> str:
@@ -485,7 +489,18 @@ def side(raw: dict[str, Any], *, origin: str) -> Side:
         complete=bool(raw.get("complete", False)),
         reasons=tuple(raw.get("reasons") or ()),
         entries=_entries(raw),
+        **_covered(raw),
     )
+
+
+def _covered(raw: dict[str, Any]) -> dict[str, Any]:
+    """What a sign-off of *raw* covers, and its hash, when qedro can sign it."""
+    from . import signoff
+
+    try:
+        return {"statements": signoff.statements(raw), "covered": signoff.digest(raw)}
+    except UsageError:
+        return {}
 
 
 def _guess_shape(raw: dict[str, Any], origin: str) -> tuple[str, str]:

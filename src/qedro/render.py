@@ -30,9 +30,11 @@ import json as _json
 from collections.abc import Iterable
 from datetime import datetime
 from functools import singledispatch
+from pathlib import Path
 from typing import Any
 
 from . import TOMBSTONE, __version__, explain, signoff, words
+from . import changes as changes_module
 from . import compare as compare_module
 from . import deployer as deployer_module
 from . import erasure as erasure_module
@@ -2234,6 +2236,164 @@ def _(record: compare_module.Comparison) -> bytes:
     from .xlsx import comparison_workbook
 
     return comparison_workbook(record)
+
+
+# --- the change list (#43) --------------------------------------------------
+
+
+def _group_line(group) -> str:
+    """`legal basis changed: 2, both need re-approval`."""
+    n, needing = len(group.listed), group.needing
+    if needing == n:
+        need = "needs re-approval" if n == 1 else f"{'both' if n == 2 else 'all'} need re-approval"
+    elif needing == 0:
+        need = "outside what a sign-off covers"
+    else:
+        need = f"{needing} {words.plural(needing, 'needs', 'need')} re-approval"
+    return f"{group.kind}: {n}, {need}"
+
+
+def _what(item) -> str:
+    """What one change did, as `qedro diff` says it, with the field named where its
+    kind does not name it: evidence lost or gained, and a classification term."""
+    change = item.change
+    said, cost = _finding(change)
+    shows = change.kind in (compare_module.REGRESSED, compare_module.REPAIRED)
+    if shows or change.field.startswith("classification."):
+        said = f"{change.label}: {said}"
+    return f"{said} ({cost})" if cost else said
+
+
+def _listed_line(item) -> str:
+    """One change under its kind: the activity, then what changed."""
+    line = f"{item.change.entry}: {_what(item)}"
+    if not item.reapprove:
+        line += " — outside what a sign-off covers"
+    return line
+
+
+def _covered_line(listing) -> str:
+    """Whether an approval of the earlier record covers the later one, by file name;
+    the scope gives both paths in full."""
+    before = Path(listing.comparison.before.origin).name
+    after = Path(listing.comparison.after.origin).name
+    if listing.covered:
+        return f"An approval of {before} also covers {after}: nothing a sign-off covers changed."
+    n, of = listing.needing, listing.count
+    counted = (
+        f"all {words.count(n, 'change')} need"
+        if n == of and n > 1
+        else f"{words.count(n, 'change')} of {of} {words.plural(n, 'needs', 'need')}"
+    )
+    return f"An approval of {before} does not cover {after}: {counted} a person to look again."
+
+
+@text.register
+def _(record: changes_module.ChangeList, *, symbol: bool = True, width: int = 88) -> str:
+    comparison = record.comparison
+    out = ["What changed between two records, by kind", ""]
+    for caution in comparison.comparability.cautions():
+        out += [f"  {line}" for line in _wrap(f"! {caution}", width - 2)]
+    if comparison.comparability.cautions():
+        out.append("")
+    out += [f"  {line}" for line in _wrap(_covered_line(record), width - 2)]
+    out.append("")
+    for group in record.groups:
+        out.append(f"  {_group_line(group)}")
+        for item in group.listed:
+            wrapped = _wrap(_listed_line(item), width - 6)
+            out += [f"    {wrapped[0]}", *(f"      {line}" for line in wrapped[1:])]
+        out.append("")
+    if record.others:
+        out.append(f"  covered, and not among what qedro diff compares: {len(record.others)}")
+        out += [f"    {other}" for other in record.others]
+        out.append("")
+    out += [f"  {line}" for line in _wrap(changes_module.RULE, width - 2)]
+    out.append("")
+    out += _scope_text(comparison.scope, width=width, title="Scope of this comparison")
+    out.append("")
+    out += _verdicts_text(comparison, width=width)
+    return "\n".join(out) + "\n"
+
+
+@markdown.register
+def _(record: changes_module.ChangeList) -> str:
+    comparison = record.comparison
+    out = ["# What changed between two records, by kind", ""]
+    for caution in comparison.comparability.cautions():
+        out += [f"> **Caution.** {caution}", ""]
+    out += [_covered_line(record), ""]
+    if record.groups:
+        out += ["| Kind | Activity | What changed | Needs re-approval |", "|---|---|---|---|"]
+        for group in record.groups:
+            for index, item in enumerate(group.listed):
+                kind = f"**{_group_line(group)}**" if index == 0 else ""
+                needs = "yes" if item.reapprove else "no"
+                out.append(f"| {kind} | {item.change.entry} | {_what(item)} | {needs} |")
+        out.append("")
+    if record.others:
+        out += ["Covered, and not among what `qedro diff` compares:", ""]
+        out += [f"- {other}" for other in record.others]
+        out.append("")
+    out += [changes_module.RULE, ""]
+    out += _scope_markdown(comparison.scope, title="Scope of this comparison")
+    return "\n".join(out) + "\n"
+
+
+@json.register
+def _(record: changes_module.ChangeList, *, indent: int = 2) -> str:
+    comparison = record.comparison
+    payload = {
+        "qedro": _document("diff", "changes"),
+        "comparability": {
+            "like_for_like": comparison.comparability.like_for_like,
+            "cautions": list(comparison.comparability.cautions()),
+        },
+        "reapproval": {
+            # Whether an approval of `before` covers `after`, by the sign-off's own hash.
+            "covered": record.covered,
+            "needed": record.needing,
+            "of": record.count,
+            "rule": changes_module.RULE,
+        },
+        "kinds": [
+            {
+                "kind": group.kind,
+                "count": len(group.listed),
+                "needing_reapproval": group.needing,
+                "changes": [
+                    {
+                        "activity": item.change.entry,
+                        "entry": item.change.entry_kind,
+                        "change": item.change.kind,
+                        "field": item.change.label,
+                        "before": _finding_side(item.change.before),
+                        "after": _finding_side(item.change.after),
+                        "loses_evidence": item.change.regression,
+                        "needs_reapproval": item.reapprove,
+                        **_said(item.change, drift=False),
+                    }
+                    for item in group.listed
+                ],
+            }
+            for group in record.groups
+        ],
+        "other_covered_changes": list(record.others),
+        "unchanged": comparison.unchanged,
+        "scope": {
+            "before": _side_json(comparison.before),
+            "after": _side_json(comparison.after),
+            "out_of_view": comparison.scope.OUT_OF_VIEW,
+        },
+    }
+    return _dumps(payload, record, indent)
+
+
+@xlsx.register
+def _(record: changes_module.ChangeList) -> bytes:
+    from .xlsx import changes_workbook
+
+    return changes_workbook(record)
 
 
 #: File suffix to format, for inferring from `--out`. Someone writing

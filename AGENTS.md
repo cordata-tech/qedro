@@ -136,7 +136,8 @@ What has caught real defects in this repository, rather than general advice:
 ## Where things are
 
 - `src/qedro/` — one module per projection (`ropa`, `quality`, `provenance`, `erasure`,
-  `deployer`), plus `compare` (`qedro diff`), `signoff` (`qedro sign`), `snapshot`
+  `deployer`), plus `compare` (`qedro diff`), `changes` (`qedro diff --as changes`),
+  `signoff` (`qedro sign`), `snapshot`
   (`qedro sign --freeze`, `qedro reproduce`), `runs` (`qedro events --for`), `staleness`
   (`qedro status --against`), `explain`, `render`, `pdf`, `xlsx`, `sources` (reading
   events), `tagexport` (a catalog's tag export, `--tags`) and `config`.

@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+- **`qedro diff --as changes` is a reviewer's change list** (#43): the same findings as
+  the activity view, grouped by kind, counted and in order of consequence, in text,
+  markdown, JSON and xlsx. Each change says whether it needs re-approval, which it does
+  when it alters a field a sign-off covers, so the list agrees with `qedro sign` and
+  `qedro status`; a covered change `qedro diff` does not compare, such as the controller
+  or the verdict, is listed too. For two Art. 30 records; a register is refused, having no
+  sign-off.
+
 ## 0.47.0 — 2026-12-17
 
 An approval can keep the events and documents an Art. 30 record was built from, so the

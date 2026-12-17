@@ -27,6 +27,7 @@ from pathlib import Path
 from . import (
     __version__,
     attribution,
+    changes,
     compare,
     declared,
     demo,
@@ -478,7 +479,9 @@ def _deliver(rendered, out: str | None) -> bool:
     return True
 
 
-def _diff(before: str, after: str, *, fmt: str | None, out: str | None) -> int:
+def _diff(
+    before: str, after: str, *, fmt: str | None, out: str | None, view: str = "activities"
+) -> int:
     """Two records, and what changed between them.
 
     No `--since` or `--until`: the window is whatever each document was built
@@ -487,6 +490,17 @@ def _diff(before: str, after: str, *, fmt: str | None, out: str | None) -> int:
     comparison = compare.compare(compare.read(before), compare.read(after))
     fmt = _format(fmt, out)
     renderer = render.FORMATS[fmt]
+    if view == "changes":
+        # The same findings, by kind, each saying whether it needs re-approval (#43).
+        listing = changes.build(comparison)
+        if _deliver(renderer(listing), out):
+            print(
+                f"  wrote {out}  {words.count(listing.count, 'change')}, "
+                f"{listing.needing} {words.plural(listing.needing, 'needs', 'need')} re-approval"
+            )
+        for caution in comparison.comparability.cautions():
+            print(f"  ! {caution}", file=sys.stderr)
+        return 0
     if _deliver(renderer(comparison), out):
         found = len(comparison.changes)
         # A register disagreeing with a record has lost nothing — the two were
@@ -1349,6 +1363,14 @@ def main(argv: list[str] | None = None) -> int:
         help="output format. Defaults to the one implied by --out, else text",
     )
     diff_cmd.add_argument("--out", help="write to this file instead of standard output")
+    diff_cmd.add_argument(
+        "--as",
+        dest="view",
+        choices=("activities", "changes"),
+        default="activities",
+        help="activities: the findings under each activity (default). changes: the same "
+        "findings grouped by kind and counted, each saying whether it needs re-approval",
+    )
 
     demo_cmd = sub.add_parser(
         "demo",
@@ -1587,7 +1609,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return _status(args.directory, config_path=args.config)
         if args.command == "diff":
-            return _diff(args.before, args.after, fmt=args.fmt, out=args.out)
+            return _diff(args.before, args.after, fmt=args.fmt, out=args.out, view=args.view)
         if args.command == "ropa":
             return _ropa(
                 args.source,

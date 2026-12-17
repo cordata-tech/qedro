@@ -27,6 +27,47 @@ own verdict and none of its own. It also says first whether the two records cove
 same source and window, because a difference in coverage otherwise reads as a
 difference in processing.
 
+### As a reviewer's change list
+
+`qedro diff --as changes` prints the same findings grouped by kind, counted, and in
+order of consequence, each saying whether it needs a person to approve
+the record again ([#43](https://github.com/cordata-tech/qedro/issues/43)):
+
+```console
+$ qedro diff records/approved.json records/next.json --as changes
+  An approval of approved.json does not cover next.json: all 15 changes need a person to
+  look again.
+
+  legal basis changed: 1, needs re-approval
+    acme.crm/consent-sync: legal-obligation → nothing (evidence lost: emitted facet →
+      not declared)
+
+  evidence lost, value unchanged: 12, all need re-approval
+    acme.billing/dunning-weekly: legal basis: legitimate-interest, unchanged (evidence
+      lost: emitted facet → mapping file)
+    …
+  covered, and not among what qedro diff compares: 1
+    the verdict or its reasons changed
+```
+
+A change needs re-approval when it alters a field a sign-off covers, the list
+`qedro sign` hashes: the controller, each activity's job, domain, purpose and legal
+basis with what each rests on, its classification with what that rests on, the datasets
+it reads and writes, its recipients and security measures, the declared activities, and
+the verdict with its reasons. So the list says an approval does not cover the later
+record exactly when `qedro status` would say the sign-off covers an earlier version.
+Run counts, times, the window and where a dataset is stored are outside it, and so is a
+domain that stayed the same while the way it was decided changed, from a mapping rule
+to the job's namespace or back. A sign-off also covers fields `qedro diff` does not compare, such as
+the controller, the verdict and whether the vocabulary recognises a value; a change to
+one of those is listed on its own lines.
+
+The JSON (`--format json`) gives each kind with its count and its changes, each with
+`needs_reapproval`, and `reapproval` with whether the earlier record's approval covers
+the later one and the rule in words; `--out changes.xlsx` gives a sheet with a row per
+change that filters on either. A register has no sign-off, so `--as changes` compares
+two Art. 30 records only.
+
 ### Or a register against the record
 
 Hand one side a register instead of a record and the same command reports where the
