@@ -6,6 +6,15 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- **`qedro rules --format json` says what each level is and what an edit to it reopens.**
+  Every level gains `describe`, the words the explanations use for it ("the `billing`
+  domain's default"), and `reopens`, the signed records an edit to it can reopen, or
+  `null` without `--records`. Before, only the level named with `--if-changed` said which
+  records it reopens, so a reader such as the console had to decide which sign-off states
+  count.
+
 ## 0.51.0 — 2026-12-18
 
 A purpose, a legal basis, recipients or security measures can now be stated once for the

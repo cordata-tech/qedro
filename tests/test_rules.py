@@ -267,6 +267,24 @@ class TestTheCommand:
         _, alone = run(capsys, *args)
         # Not looked at, which is not the same as none found.
         assert {lv["records"] is None for lv in json.loads(alone)["levels"]} == {True}
+        assert {lv["reopens"] is None for lv in json.loads(alone)["levels"]} == {True}
+
+    def test_the_json_says_for_every_level_what_it_is_and_which_signed_records_it_reopens(
+        self, signed, capsys
+    ):
+        cfg, records = signed
+        _, out = run(
+            capsys, "rules", "demo/lineage", "--config", str(cfg), "--records", str(records),
+            "--format", "json",
+        )  # fmt: skip
+        levels = {lv["id"]: lv for lv in json.loads(out)["levels"]}
+        # A reader shows qedro's words for a level, and does not decide which
+        # sign-off states an edit reopens: the draft holds the jobs and is not listed.
+        assert levels["defaults"]["describe"] == "the organisation's default"
+        assert levels["defaults"]["reopens"] == ["approved.json"]
+        assert {r["file"] for r in levels["defaults"]["records"]} == {"approved.json", "draft.json"}
+        rule = next(lv for lv in levels.values() if lv["level"] == "system")
+        assert rule["describe"] == f"rule `{rule['id']}`"
 
     def test_a_rule_leaving_a_job_out_reopens_the_signed_record_listing_it(self, tmp_path, capsys):
         cfg = tmp_path / "qedro.yaml"

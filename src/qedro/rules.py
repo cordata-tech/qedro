@@ -306,12 +306,21 @@ def to_json(
             return None
         return [{"file": r.file, "state": r.state} for r in holding(level, held)]
 
+    def reopens(level: Level) -> list[str] | None:
+        # The signed records an edit to this level can reopen, worked out here so a
+        # reader shows it rather than deciding which sign-off states count.
+        if held is None:
+            return None
+        return [r.file for r in holding(level, held) if r.state in SIGNED]
+
     return {
         "config": origin,
         "activities": len(record.activities),
         "levels": [
             {
                 "id": level.id,
+                # In the words the explanations and the text use for it.
+                "describe": str(level.stated),
                 "level": level.stated.level,
                 "name": level.stated.name or None,
                 "line": level.stated.line,
@@ -322,6 +331,7 @@ def to_json(
                 "shadowed": [{"job": job, "by": by} for job, by in level.shadowed],
                 # Null without --records: not looked at, rather than none found.
                 "records": records(level),
+                "reopens": reopens(level),
             }
             for level in found
         ],
@@ -329,9 +339,7 @@ def to_json(
         "if_changed": (
             {
                 "id": changed.id,
-                "reopens": [r["file"] for r in records(changed) or [] if r["state"] in SIGNED]
-                if held is not None
-                else None,
+                "reopens": reopens(changed),
             }
             if changed is not None
             else None
