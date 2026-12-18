@@ -6,7 +6,12 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.52.0 — 2026-12-18
+
+The JSON `qedro rules` writes now says, for every rule and default, the words qedro uses
+for it and which signed records an edit to it would reopen, so the console's Rules page
+shows qedro's answer rather than working one out. The text output, the records and every
+approval are unchanged.
 
 - **`qedro rules --format json` says what each level is and what an edit to it reopens.**
   Every level gains `describe`, the words the explanations use for it ("the `billing`

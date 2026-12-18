@@ -550,7 +550,11 @@ was reopens nothing, and `qedro status --against` after the edit is what says wh
 approvals no longer cover the fresh run. A name `qedro.yaml` does not have is refused
 with the names it does have, rather than answered with *no record reopens*.
 `--format json` writes every level with its activities, the fields it supplies, and its
-records, or `null` for the records where `--records` was not given.
+records, or `null` for the records where `--records` was not given. Since 0.52.0 each level
+also carries `describe`, the words the text and the explanations use for it, and
+`reopens`, the signed records an edit to it can reopen, or `null` without `--records`, so
+a reader of the JSON such as the console does not decide for itself which sign-off states
+count.
 
 ## The vocabulary is a document, not an enum
 
