@@ -262,6 +262,10 @@ def _document(title: str, body: Sequence[Flowable], *, footer: str, complete: bo
         title=title,
         author="",
         creator=f"qedro {__version__}",
+        # The catalog's /Lang, so a screen reader reads the record in an English
+        # voice rather than guessing (#92). ReportLab writes no structure tree, so
+        # headings, lists and tables are not yet tagged as such.
+        lang="en",
         invariant=1,
     )
     doc.build(list(body), onFirstPage=page, onLaterPages=page)

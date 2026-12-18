@@ -979,6 +979,15 @@ class TestTheWordmark:
         text = as_text(render.pdf(PROJECTIONS[projection]()))
         assert text.split("page 1", 1)[1].lstrip().startswith("QEDR")
 
+    @pytest.mark.parametrize("projection", ["ropa", "provenance", "erasure"])
+    def test_every_pdf_declares_its_language_so_a_screen_reader_need_not_guess(self, projection):
+        # #92: without /Lang a screen reader picks a voice by guessing, and reads an
+        # English record in whatever language the reader's system is set to.
+        from pypdf import PdfReader
+
+        catalog = PdfReader(BytesIO(render.pdf(PROJECTIONS[projection]()))).trailer["/Root"]
+        assert catalog["/Lang"] == "en"
+
     def test_the_square_is_filled_only_on_a_record_that_earns_the_mark(self):
         from qedro.pdf import _Wordmark
 

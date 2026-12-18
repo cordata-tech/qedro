@@ -6,6 +6,14 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- **Every PDF declares that it is in English.** The Art. 30 record, the provenance chain
+  and the erasure record now carry the document language (`/Lang en`), so a screen reader
+  reads them in an English voice instead of guessing from the system's settings (#92).
+  Headings, lists and tables are not yet tagged as such: ReportLab, which writes the PDFs,
+  cannot build the structure tree that needs. The same events still give the same bytes.
+
 ## 0.52.0 — 2026-12-18
 
 The JSON `qedro rules` writes now says, for every rule and default, the words qedro uses
