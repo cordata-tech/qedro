@@ -450,7 +450,7 @@ jobs:
 
 ### Defaults for the organisation and for a domain
 
-A purpose, a legal basis, recipients and security measures can be stated once for every
+Since 0.51.0, a purpose, a legal basis, recipients and security measures can be stated once for every
 job, under `defaults:`, or for the jobs of one domain, by writing `domains:` as a mapping
 of each domain to its defaults instead of a list
 ([#50](https://github.com/cordata-tech/qedro/issues/50)):
@@ -504,7 +504,7 @@ and to the commit that last changed it, as it does for a rule.
 
 ### What a rule governs, and what an edit reopens
 
-`qedro rules` builds a fresh record from a lineage source, as `qedro ropa` does, and lists
+Since 0.51.0, `qedro rules` builds a fresh record from a lineage source, as `qedro ropa` does, and lists
 each default and rule in `qedro.yaml` with the activities it governs and the fields it
 supplies them now. With `--records`, a directory as `qedro status` reads it, each also
 says which records hold those activities and in what sign-off state:

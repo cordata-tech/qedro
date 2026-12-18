@@ -6,7 +6,15 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.51.0 — 2026-12-18
+
+A purpose, a legal basis, recipients or security measures can now be stated once for the
+whole organisation or for one domain, instead of in a rule for every job, and `qedro
+rules` says what each rule and default in `qedro.yaml` governs and which signed records an
+edit to one would reopen, before the edit is made. Defaults are assertions and withhold
+the mark exactly as rules do. Nothing in an existing record or approval changes: the new
+`stated` field sits beside what a sign-off covers, and `domains:` written as a list reads
+as before.
 
 - **Defaults for the organisation and for a domain in `qedro.yaml`** (#50): `defaults:`
   states a purpose, a legal basis, recipients or security measures for every job, and
