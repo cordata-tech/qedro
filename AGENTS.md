@@ -141,7 +141,8 @@ What has caught real defects in this repository, rather than general advice:
   (`qedro sign --freeze`, `qedro reproduce`), `runs` (`qedro events --for`), `checks`
   (field checks, from `checklists/`), `staleness`
   (`qedro status --against`), `review` (review dates and triggers in `qedro status`,
-  from `triggers/`), `explain`, `render`, `pdf`, `xlsx`, `sources` (reading
+  from `triggers/`), `rules` (`qedro rules`, what each rule and default in qedro.yaml
+  governs), `explain`, `render`, `pdf`, `xlsx`, `sources` (reading
   events), `tagexport` (a catalog's tag export, `--tags`) and `config`.
 - `tests/fixtures/` — real captures from dbt, Airflow and Spark. A new emitter's capture,
   with a README naming its version and the command that produced it, is a welcome

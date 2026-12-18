@@ -38,6 +38,7 @@ from . import (
     render,
     review,
     ropa,
+    rules,
     runs,
     signoff,
     snapshot,
@@ -763,6 +764,91 @@ def _status(
     if dated:
         _print_review(items, triggers, today=today, note=review.not_compared(triggers))
     return _overdue(items) if fail_on_overdue else 0
+
+
+def _rules(
+    source: str,
+    *,
+    records_dir: str | None,
+    config_path: str | None,
+    vocabulary_path: str | None = None,
+    activities_path: str | None = None,
+    tags_paths: Sequence[str] = (),
+    since: datetime | None = None,
+    until: datetime | None = None,
+    if_changed: str | None = None,
+    fmt: str = "text",
+    out: str | None = None,
+) -> int:
+    """What each rule and default in qedro.yaml governs in a fresh run, and with
+    *records_dir* the records holding it; with *if_changed*, the records an edit to
+    that one can reopen (#50)."""
+    loaded = snapshot.Inputs.found(
+        config=config_path, vocabulary=vocabulary_path, activities=activities_path, tags=tags_paths
+    ).load()
+    settings = loaded.settings
+    if not settings.present:
+        raise UsageError(
+            "qedro rules reads the rules and defaults in qedro.yaml, and none was found here: "
+            "name one with --config"
+        )
+    # Before the events, so a directory that is not there is reported first.
+    held = _held(records_dir, settings) if records_dir else None
+    events, report = read(source, since=since, until=until)
+    record = loaded.build(events, report, since=since, until=until)
+    if not record.activities and not report.clean:
+        for reason in report.reasons():
+            print(f"  {loaded.words.plain(reason)}", file=sys.stderr)
+        return 1
+    found = rules.levels(record, settings)
+    changed = rules.find(found, if_changed, settings.origin) if if_changed else None
+    origin = settings.origin
+    if fmt == "json":
+        document = {
+            "qedro": render._document("rules"),
+            **rules.to_json(found, record, origin=origin, held=held, changed=changed),
+        }
+        _deliver(json.dumps(document, indent=2, ensure_ascii=False) + "\n", out)
+        return 0
+    lines = (
+        rules.if_changed(changed, origin=origin, held=held)
+        if changed is not None
+        else rules.text(found, record, origin=origin, held=held)
+    )
+    _deliver("\n".join(lines) + "\n", out)
+    return 0
+
+
+def _held(directory: str, settings: config_module.Config) -> list[rules.Held]:
+    """Each Art. 30 record under *directory*, its sign-off state as `qedro status`
+    reads it, and the jobs it holds: its activities, or a deployer view's use cases,
+    and the jobs it lists as left out."""
+    root = Path(directory)
+    if not root.is_dir():
+        raise UsageError(f"no directory at {directory}")
+    signers = _signers(settings)
+    out: list[rules.Held] = []
+    for path in sorted(root.rglob("*.json")):
+        if path.name.endswith(".signoff.json") or snapshot.within(path, root):
+            continue
+        try:
+            payload = signoff.read_record(path)
+        except UsageError:
+            continue
+        if signoff.kind(payload) not in ("ropa/art30", "ropa/deployer"):
+            continue
+        entries = [*payload.get("activities", []), *payload.get("use_cases", [])]
+        left = (payload.get("scope") or {}).get("left_out", [])
+        jobs = {e.get("job") for e in (*entries, *left) if isinstance(e, dict)}
+        state = signoff.load(signoff.sidecar(path)).standing(payload, signers).state
+        out.append(
+            rules.Held(
+                str(path.relative_to(root)),
+                state,
+                frozenset(j for j in jobs if isinstance(j, str)),
+            )
+        )
+    return out
 
 
 def _due(standing: signoff.Standing, settings: config_module.Config) -> review.Due | None:
@@ -1673,6 +1759,48 @@ def main(argv: list[str] | None = None) -> int:
         help="exit 1 when an approval is overdue for review, so a scheduled CI job fails on it",
     )
 
+    rules_cmd = sub.add_parser(
+        "rules",
+        help="what each rule and default in qedro.yaml governs, and what an edit would reopen",
+        description=(
+            "Lists the organisation's default, each domain's and each rule in qedro.yaml, "
+            "with the activities of a fresh run each one governs and the fields it supplies "
+            "them now. With --records, the records holding those activities and their "
+            "sign-off; with --if-changed, the signed records an edit to one can reopen."
+        ),
+    )
+    rules_cmd.add_argument("source", help="the lineage, as for qedro ropa: what runs now")
+    rules_cmd.add_argument("--config", help="qedro.yaml, whose rules and defaults are listed")
+    rules_cmd.add_argument(
+        "--records",
+        metavar="DIR",
+        help="a directory of records, as qedro status reads it, to name the records holding "
+        "each rule's activities and their sign-off state",
+    )
+    rules_cmd.add_argument(
+        "--if-changed",
+        metavar="NAME",
+        help="one rule by its pattern, a domain's default as domains.NAME, or the "
+        "organisation's as defaults: the activities an edit to it can change, and the signed "
+        "records it can reopen",
+    )
+    rules_cmd.add_argument("--vocabulary", help="a vocabulary document, as for qedro ropa")
+    rules_cmd.add_argument("--activities", metavar="PATH", help="declared activities")
+    rules_cmd.add_argument(
+        "--tags", metavar="PATH", action="append", default=[], help="a catalog's tag export"
+    )
+    rules_cmd.add_argument("--since", type=_instant, help="ignore events before this date")
+    rules_cmd.add_argument("--until", type=_instant, help="ignore events after this date")
+    rules_cmd.add_argument(
+        "--format",
+        dest="fmt",
+        choices=["text", "json"],
+        default="text",
+        help="json writes every rule and default with its activities and records, for a "
+        "reader such as the console",
+    )
+    rules_cmd.add_argument("--out", help="write to this file instead of standard output")
+
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     # The env var is for CI logs and containers, where nobody is around to
@@ -1750,6 +1878,20 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.command == "reproduce":
             return _reproduce(args.record, out=args.out)
+        if args.command == "rules":
+            return _rules(
+                args.source,
+                records_dir=args.records,
+                config_path=args.config,
+                vocabulary_path=args.vocabulary,
+                activities_path=args.activities,
+                tags_paths=args.tags,
+                since=args.since,
+                until=args.until,
+                if_changed=args.if_changed,
+                fmt=args.fmt,
+                out=args.out,
+            )
         if args.command == "status":
             if args.regenerate and not args.against:
                 raise UsageError("--regenerate needs --against: a record is rebuilt from a source")

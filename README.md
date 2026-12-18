@@ -38,7 +38,9 @@ key and checked against an allowed-signers file, `qedro sign --freeze` keeps the
 and documents an approved Art. 30 record was built from so `qedro reproduce` can build it
 again later, and `qedro status --against` says whether a signed record still describes
 what runs and lists what is due for review, by date or because what runs changed
-([docs/review.md](docs/review.md)).
+([docs/review.md](docs/review.md)). Before an edit to `qedro.yaml`, `qedro rules
+--if-changed` names the signed records it would reopen
+([docs/art30-record.md](docs/art30-record.md#what-a-rule-governs-and-what-an-edit-reopens)).
 The AI Act's deployer questions are a view of the Art. 30 record, `qedro ropa --view
 deployer`.
 

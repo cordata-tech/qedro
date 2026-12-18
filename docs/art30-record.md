@@ -502,6 +502,56 @@ $ qedro ropa acme/lineage --config qedro.yaml --explain
 `qedro diff --as changes` traces a changed value to the default that now supplies it,
 and to the commit that last changed it, as it does for a rule.
 
+### What a rule governs, and what an edit reopens
+
+`qedro rules` builds a fresh record from a lineage source, as `qedro ropa` does, and lists
+each default and rule in `qedro.yaml` with the activities it governs and the fields it
+supplies them now. With `--records`, a directory as `qedro status` reads it, each also
+says which records hold those activities and in what sign-off state:
+
+```console
+$ qedro rules acme/lineage --config qedro.yaml --records records
+Rules and defaults in qedro.yaml, over 7 activities
+
+  the organisation's default (line 4)
+    governs 7 activities; supplies the legal basis of 5 and the security measures of 7
+    in 2 records: 1 approved, 1 draft
+  the `billing` domain's default (line 11)
+    governs 2 activities; supplies the purpose of 1 and the legal basis of 1
+    in 2 records: 1 approved, 1 draft
+  ...
+```
+
+A level governs an activity when it is consulted for it: the first rule that matches the
+job, the default of the job's domain, and the organisation's default. That is wider than
+the fields it supplies now, because an edit can add a field a level does not set yet. A
+rule that governs nothing says why: it matches no job in the source, or each job it
+matches takes an earlier rule first. An out-of-scope rule lists the jobs it leaves out.
+
+`--if-changed` takes one of them by the name its explanations link to: a rule by its
+pattern, a domain's default as `domains.billing` or `billing`, the organisation's as
+`defaults`. It lists the activities an edit can change and the signed records it can
+reopen, those approved or published that hold one of them, or that list one as left out:
+
+```console
+$ qedro rules acme/lineage --config qedro.yaml --records records --if-changed billing
+An edit to the `billing` domain's default (line 11) in qedro.yaml can change 2 activities:
+  acme.billing/dunning-weekly
+  acme.billing/invoices-nightly
+It supplies the purpose and the legal basis of acme.billing/invoices-nightly now.
+
+1 signed record would reopen: an edit that changes what it states for these activities makes `qedro status --against` report it stale.
+  approved.json  approved
+1 record not yet approved also holds them: draft.json (draft)
+```
+
+The list errs towards naming a record. An edit that leaves every value it supplies as it
+was reopens nothing, and `qedro status --against` after the edit is what says which
+approvals no longer cover the fresh run. A name `qedro.yaml` does not have is refused
+with the names it does have, rather than answered with *no record reopens*.
+`--format json` writes every level with its activities, the fields it supplies, and its
+records, or `null` for the records where `--records` was not given.
+
 ## The vocabulary is a document, not an enum
 
 The six Art. 6(1) bases live in a YAML file the tool loads at runtime, not in Python.

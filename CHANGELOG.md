@@ -16,6 +16,12 @@ before `1.0`.
   the same way. The explanation of each value names the level it came from in every
   format, and the JSON gains `stated` on each activity, outside what a sign-off covers, so
   no existing approval reopens. `domains:` as a list reads as before.
+- **`qedro rules`** (#50) lists each default and rule in `qedro.yaml` with the activities
+  of a fresh run it governs and the fields it supplies them now, and with `--records` the
+  records holding those activities and their sign-off state. `--if-changed NAME` names
+  the signed records an edit to one rule or default can reopen, before the edit is made.
+  A rule that governs nothing says whether it matches no job or an earlier rule takes its
+  jobs. `--format json` writes the same for a reader such as the console.
 
 ## 0.50.0 — 2026-12-17
 
