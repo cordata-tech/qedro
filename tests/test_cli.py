@@ -78,6 +78,23 @@ def test_a_directory_that_yields_nothing_usable_fails(tmp_path, capsys):
     assert "does not exist" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("command", ["ropa", "rules"])
+def test_a_projection_over_only_unreadable_events_says_why_rather_than_crashing(
+    command, tmp_path, capsys
+):
+    """Nothing projected and the read went wrong: a failure, with the reasons in
+    words. 0.47.0 to 0.53.0 raised an AttributeError here instead."""
+    events = tmp_path / "events"
+    events.mkdir()
+    (events / "broken.json").write_text("{not json", encoding="utf-8")
+    config = tmp_path / "qedro.yaml"
+    config.write_text("controller: ACME GmbH\n", encoding="utf-8")
+    assert main([command, str(events), "--config", str(config)]) == 1
+    err = capsys.readouterr().err
+    assert "could not read broken.json" in err
+    assert "Traceback" not in err
+
+
 def test_no_command_prints_help_and_fails(capsys):
     assert main([]) == 1
     assert "usage:" in capsys.readouterr().err

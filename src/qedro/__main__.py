@@ -277,7 +277,7 @@ def _ropa(
         # Nothing projected and something wrong reading: a failure, not an
         # empty record that looks like an answer.
         for reason in report.reasons():
-            print(f"  {loaded.words.plain(reason)}", file=sys.stderr)
+            print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1
 
     if view == "deployer":
@@ -829,7 +829,7 @@ def _rules(
     record = loaded.build(events, report, since=since, until=until)
     if not record.activities and not report.clean:
         for reason in report.reasons():
-            print(f"  {loaded.words.plain(reason)}", file=sys.stderr)
+            print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1
     found = rules.levels(record, settings)
     changed = rules.find(found, if_changed, settings.origin) if if_changed else None

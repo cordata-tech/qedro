@@ -8,6 +8,10 @@ before `1.0`.
 
 ## Unreleased
 
+- **`qedro ropa` and `qedro rules` say why they failed again** when nothing could be
+  projected and the read went wrong, for instance over a directory of exports rather than
+  events. They print each reason and exit 1, as they did before 0.47.0; from 0.47.0
+  (`ropa`) and 0.51.0 (`rules`) they stopped with a Python traceback instead.
 - **`qedro sign --field` approves single fields of an Art. 30 record (#41).** A field
   whose value came from the mapping file, a declared activity or nobody, or that names a
   value the vocabulary does not define, is flagged; `--field <activity>:<item>` approves
