@@ -51,7 +51,30 @@ jobs:
           ruff format --check .
           codespell
 
+      # Every PDF qedro writes is checked against PDF/UA-1, the accessibility
+      # standard for PDF, by veraPDF (#92): `tests/test_pdf_tags.py` runs it, and
+      # QEDRO_VERAPDF_REQUIRED makes a missing checker a failure here rather than
+      # a skip. The installer is pinned by its SHA-256, taken from the 1.30.4
+      # download on 2026-12-19; veraPDF publishes a detached signature for it but
+      # no checksum. The runner's Java runs it, and `-options-system` installs
+      # without an answer file, as Homebrew's formula does.
+      - name: Install veraPDF, the PDF/UA checker
+        env:
+          VERAPDF: "1.30.4"
+          VERAPDF_SHA256: 04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/verapdf.zip" \
+            "https://software.verapdf.org/releases/1.30/verapdf-greenfield-${VERAPDF}-installer.zip"
+          echo "${VERAPDF_SHA256}  $RUNNER_TEMP/verapdf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/verapdf.zip" -d "$RUNNER_TEMP"
+          java -DINSTALL_PATH="$RUNNER_TEMP/verapdf" \
+            -jar "$RUNNER_TEMP/verapdf-greenfield-${VERAPDF}/verapdf-izpack-installer-${VERAPDF}.jar" \
+            -options-system
+          echo "$RUNNER_TEMP/verapdf" >> "$GITHUB_PATH"
+
       - name: Test
+        env:
+          QEDRO_VERAPDF_REQUIRED: "1"
         run: pytest -q
 
       # The committed demo estate is generated. Editing an event by hand looks

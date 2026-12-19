@@ -63,6 +63,7 @@ from reportlab.platypus import (
 )
 
 from . import __version__, words
+from .pdftags import LayoutTags, TableTags, Tagged, TaggedCanvas
 from .stack import RUNNER_KINDS, STORAGE_KINDS
 
 FONT, BOLD = "QedroVera", "QedroVeraBold"
@@ -90,8 +91,33 @@ VERDICT = ParagraphStyle("verdict", parent=BODY, fontName=BOLD, fontSize=10, lea
 CELL = ParagraphStyle("cell", parent=BODY, fontSize=8, leading=10, alignment=TA_LEFT)
 
 
+class _P(Tagged, Paragraph):
+    """A paragraph a screen reader reads as one (#92)."""
+
+
+class _H1(_P):
+    tag = "H1"
+
+
+class _H2(_P):
+    tag = "H2"
+
+
+class _Item(_P):
+    """One item of a list; consecutive items form one list."""
+
+    tag = "LI"
+
+
 def _p(text: str, style: ParagraphStyle = BODY) -> Paragraph:
-    return Paragraph(escape(text), style)
+    # The style says what the text is: the title is the one first-level heading,
+    # and every section heading sits under it.
+    kind = _H1 if style is TITLE else _H2 if style is HEADING else _P
+    return kind(escape(text), style)
+
+
+def _item(text: str, style: ParagraphStyle = BODY) -> Paragraph:
+    return _Item(f"• {escape(text)}", style)
 
 
 def _key(key: str, width: float, style: ParagraphStyle = CELL) -> Paragraph:
@@ -111,7 +137,7 @@ def _key(key: str, width: float, style: ParagraphStyle = CELL) -> Paragraph:
         cut = key.rfind("/", 0, cut)
     if cut <= 0:
         return _p(key, style)
-    return Paragraph(f"{escape(key[: cut + 1])}<br/>{escape(key[cut + 1 :])}", style)
+    return _P(f"{escape(key[: cut + 1])}<br/>{escape(key[cut + 1 :])}", style)
 
 
 class _Mark(Flowable):
@@ -179,7 +205,13 @@ def _verdict(record: Any, earned: str) -> list[Flowable]:
         sentence = f"{earned[0].upper()}{earned[1:]}."
         # The mark follows the sentence it finishes, as in the terminal.
         text_w = min(pdfmetrics.stringWidth(sentence, BOLD, VERDICT.fontSize) + 8, WIDTH - 14)
-        row = Table([[_p(sentence, VERDICT), _Mark()]], colWidths=[text_w, 14], hAlign="LEFT")
+        # Side by side only for the eye: a screen reader gets the sentence, then the mark.
+        row = Table(
+            [[_p(sentence, VERDICT), _Mark()]],
+            colWidths=[text_w, 14],
+            hAlign="LEFT",
+            renderCB=LayoutTags(("P", None), ("Figure", "∎, the end-of-proof mark")),
+        )
         row.setStyle(
             TableStyle(
                 [
@@ -193,7 +225,7 @@ def _verdict(record: Any, earned: str) -> list[Flowable]:
         )
         return [row, *_signoff(record)]
     out: list[Flowable] = [_p("This record does not claim to be a proof:", VERDICT)]
-    out += [_p(f"• {words.plain(reason)}") for reason in record.completeness.reasons]
+    out += [_item(words.plain(reason)) for reason in record.completeness.reasons]
     return out + _signoff(record)
 
 
@@ -240,6 +272,7 @@ def _field_review(record: Any) -> list[Flowable]:
             colWidths=[62 * mm, 40 * mm, 26 * mm, WIDTH - 128 * mm],
             hAlign="LEFT",
             repeatRows=1,
+            renderCB=TableTags(),
         )
         table.setStyle(
             TableStyle(
@@ -266,6 +299,7 @@ def _scope(
     table = Table(
         [[_p(label, CELL), _p(value, CELL)] for label, value in rows],
         colWidths=[32 * mm, WIDTH - 32 * mm],
+        renderCB=TableTags(row_headers=True),
     )
     table.setStyle(
         TableStyle(
@@ -286,6 +320,11 @@ def _document(title: str, body: Sequence[Flowable], *, footer: str, complete: bo
     body = [_Wordmark(complete), Spacer(1, 10), *body]
 
     def page(canvas: Any, doc: Any) -> None:
+        # Everything a page draws outside a tagged piece is an artifact a screen
+        # reader skips (#92): this footer, the rules and tints of the tables, and
+        # the wordmark on page one, whose filled or empty square the verdict
+        # under it says in words.
+        canvas.tags.page_begin(canvas)
         # The wordmark again on every page, small, because printed pages get
         # separated: page four on its own still says what made it and whether
         # the record it came from claims to be a proof.
@@ -297,7 +336,7 @@ def _document(title: str, body: Sequence[Flowable], *, footer: str, complete: bo
         canvas.drawRightString(A4[0] - 20 * mm, 12 * mm, f"page {doc.page}")
         canvas.restoreState()
 
-    doc = SimpleDocTemplate(
+    doc = _TaggedDocTemplate(
         buffer,
         pagesize=A4,
         leftMargin=20 * mm,
@@ -308,13 +347,19 @@ def _document(title: str, body: Sequence[Flowable], *, footer: str, complete: bo
         author="",
         creator=f"qedro {__version__}",
         # The catalog's /Lang, so a screen reader reads the record in an English
-        # voice rather than guessing (#92). ReportLab writes no structure tree, so
-        # headings, lists and tables are not yet tagged as such.
+        # voice rather than guessing (#92).
         lang="en",
         invariant=1,
     )
-    doc.build(list(body), onFirstPage=page, onLaterPages=page)
+    doc.build(list(body), onFirstPage=page, onLaterPages=page, canvasmaker=TaggedCanvas)
     return buffer.getvalue()
+
+
+class _TaggedDocTemplate(SimpleDocTemplate):
+    """Closes each page's marking before reportlab ends the page (#92)."""
+
+    def afterPage(self) -> None:
+        self.canv.tags.page_end(self.canv)
 
 
 # --- erasure ---------------------------------------------------------------
@@ -602,14 +647,19 @@ def _tree(nodes: Sequence[_Node]) -> Drawing:
     return drawing
 
 
+def _kinds(nodes: Sequence[_Node]) -> list[str]:
+    """The kinds of storage and runner the tree draws an icon for, in legend order."""
+    used = {n.stored_kind for n in nodes} | {n.ran_kind for n in nodes}
+    return [k for k in (*STORAGE_KINDS, *RUNNER_KINDS) if k in used]
+
+
 def _legend(nodes: Sequence[_Node]) -> Drawing | None:
     """What each icon in the tree means, in words, for the kinds it uses.
 
     The words come first everywhere else in these documents, and an icon is
     no exception: a reader who does not know the gear should not have to guess.
     """
-    used = {n.stored_kind for n in nodes} | {n.ran_kind for n in nodes}
-    kinds = [k for k in (*STORAGE_KINDS, *RUNNER_KINDS) if k in used]
+    kinds = _kinds(nodes)
     if not kinds:
         return None
     group, x = Group(), 0.0
@@ -625,15 +675,44 @@ def _legend(nodes: Sequence[_Node]) -> Drawing | None:
     return drawing
 
 
-def _with_notes(nodes: Sequence[_Node], *, edges: str, tinted: str) -> list[Flowable]:
+class _Figure(Tagged, Flowable):
+    """A drawing a screen reader announces by its alternate text (#92).
+
+    The text says what the drawing shows and where the same facts are in words:
+    every diagram here has a table under it that lists each box.
+    """
+
+    tag = "Figure"
+
+    def __init__(self, drawing: Drawing, alt: str) -> None:
+        super().__init__()
+        self.drawing, self.alt = drawing, alt
+        self.hAlign = drawing.hAlign
+
+    def wrap(self, aW: float, aH: float) -> tuple[float, float]:
+        self.width, self.height = self.drawing.wrap(aW, aH)
+        return self.width, self.height
+
+    def draw(self) -> None:
+        # The drawing's own draw, on the canvas this flowable already moved to, so
+        # the page draws exactly what it drew before the figure was tagged.
+        self.drawing.canv = self.canv
+        try:
+            self.drawing.draw()
+        finally:
+            del self.drawing.canv
+
+
+def _with_notes(nodes: Sequence[_Node], *, edges: str, tinted: str, alt: str) -> list[Flowable]:
     """The tree, the legend for its icons, and what its lines and tint mean.
 
     The tint note appears only where a box is tinted, and the legend only lists
     the icons the tree uses.
     """
-    out: list[Flowable] = [_tree(nodes), Spacer(1, 6)]
+    out: list[Flowable] = [_Figure(_tree(nodes), alt), Spacer(1, 6)]
     if legend := _legend(nodes):
-        out += [legend, Spacer(1, 4)]
+        alt = f"Key to the diagram's icons: {', '.join(_kinds(nodes))}."
+        out += [_Figure(legend, alt), Spacer(1, 4)]
     notes = [edges]
     if any(n.platform for n in nodes):
         notes.append(
@@ -699,6 +778,9 @@ def erasure_document(record: Any) -> bytes:
                     "and wrote the one below.",
                     tinted="Tinted boxes are the places the proof does not reach. Each box "
                     "also says its state in words; the tint adds nothing the label does not.",
+                    alt=f"Diagram of {record.dataset} and the "
+                    f"{words.count(len(record.descendants), 'dataset')} derived from it, each "
+                    "box giving its state. The Descendants table lists the same datasets.",
                 )
             ),
         ]
@@ -723,7 +805,9 @@ def erasure_document(record: Any) -> bytes:
                     _p(state, CELL),
                 ]
             )
-        table = Table(rows, colWidths=[82 * mm, 14 * mm, WIDTH - 96 * mm], repeatRows=1)
+        table = Table(
+            rows, colWidths=[82 * mm, 14 * mm, WIDTH - 96 * mm], repeatRows=1, renderCB=TableTags()
+        )
         style = [
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK),
@@ -820,6 +904,10 @@ def provenance_document(record: Any) -> bytes:
                     edges="Each line joins a dataset to one that its producing run read.",
                     tinted="Tinted boxes are steps that cannot show a signed commit. Each box "
                     "also says why in words; the tint adds nothing the label does not.",
+                    alt=f"Diagram of the chain from {record.dataset} back to what it was made "
+                    f"from, {words.count(len(record.steps), 'step')}, each box saying whether "
+                    "its step can show a signed commit. The Steps table lists the same steps "
+                    "with their evidence.",
                 )
             ),
         ]
@@ -846,7 +934,9 @@ def provenance_document(record: Any) -> bytes:
                     lines.append(f"also: {n} other {'run' if n == 1 else 'runs'} wrote this")
                 evidence = [_p(line, CELL) for line in lines]
             rows.append([_key(step.dataset, 72 * mm), _p(str(step.depth), CELL), evidence])
-        table = Table(rows, colWidths=[72 * mm, 14 * mm, WIDTH - 86 * mm], repeatRows=1)
+        table = Table(
+            rows, colWidths=[72 * mm, 14 * mm, WIDTH - 86 * mm], repeatRows=1, renderCB=TableTags()
+        )
         style = [
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK),
@@ -1088,7 +1178,9 @@ def _activity_table(rows: Sequence[_Row]) -> list[Flowable]:
             marks.append(f"[{len(notes)}]")
         source = f"{r.source} {' '.join(marks)}" if marks else r.source
         cells.append([label, value, _p(source, CELL)])
-    table = Table(cells, colWidths=[ITEM_W, VALUE_W, SOURCE_W])
+    table = Table(
+        cells, colWidths=[ITEM_W, VALUE_W, SOURCE_W], renderCB=TableTags(row_headers=True)
+    )
     style = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEABOVE", (0, 0), (-1, 0), 0.8, INK),
@@ -1131,7 +1223,7 @@ def _overview(record: Any) -> Table:
             ]
         )
         gaps.append(len(rows) - 1)
-    table = Table(rows, colWidths=widths, repeatRows=1)
+    table = Table(rows, colWidths=widths, repeatRows=1, renderCB=TableTags())
     style = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK),
@@ -1153,7 +1245,7 @@ def _requirements(record: Any) -> list[Flowable]:
     if refs.regulation:
         body.append(_p(refs.regulation + (f" — {refs.source}" if refs.source else ""), SMALL))
     rows = [[_p(r.cite, CELL), _p(f"“{r.text}”", CELL)] for r in refs.by_id.values()]
-    table = Table(rows, colWidths=[ITEM_W, WIDTH - ITEM_W])
+    table = Table(rows, colWidths=[ITEM_W, WIDTH - ITEM_W], renderCB=TableTags(row_headers=True))
     table.setStyle(
         TableStyle(
             [
@@ -1185,7 +1277,7 @@ def _field_checks(record: Any) -> list[Flowable]:
     ]  # fmt: skip
     if rows:
         widths = [WIDTH * 0.28, WIDTH * 0.3, WIDTH * 0.12, WIDTH * 0.3]
-        table = Table(rows, colWidths=widths)
+        table = Table(rows, colWidths=widths, renderCB=TableTags())
         table.setStyle(
             TableStyle(
                 [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, RULE)]
@@ -1214,6 +1306,7 @@ def ropa_document(record: Any) -> bytes:
     people = Table(
         [[_p(label, SMALL), _p(value, BODY)] for label, value in who],
         colWidths=[ITEM_W, WIDTH - ITEM_W],
+        renderCB=TableTags(row_headers=True),
         hAlign="LEFT",
     )
     people.setStyle(
@@ -1310,6 +1403,7 @@ def pack_document(pack: Any) -> bytes:
             colWidths=[50 * mm, 24 * mm, WIDTH - 124 * mm, 50 * mm],
             hAlign="LEFT",
             repeatRows=1,
+            renderCB=TableTags(),
         )
         table.setStyle(
             TableStyle(

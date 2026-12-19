@@ -22,6 +22,14 @@ before `1.0`.
   reasons and the mark are unchanged. The approvals sit under `fields` in the sign-off
   file, beside the record-level entries, and change nothing a sign-off covers, so no
   existing approval reopens and a file without them is written exactly as before.
+- **Every PDF is tagged, so a screen reader reads its structure (#92).** Until now a
+  screen reader read each page as one run of text. The PDFs now carry a structure tree:
+  headings, paragraphs, the reasons the mark is withheld as a list, tables with their
+  column or row headers, and each diagram as a figure whose alternate text names the
+  table that lists the same facts. The footer, table rules and tints are marked as
+  artifacts to skip. Every PDF passes veraPDF's PDF/UA-1 checks, which CI now runs. The
+  pages draw exactly what they drew before, and the same events still give the same
+  bytes, though not the same bytes as 0.53.0 gave.
 
 ## 0.53.0 — 2026-12-19
 
