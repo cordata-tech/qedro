@@ -6,7 +6,14 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.54.0 — 2026-12-19
+
+`qedro sign --field` approves the single fields of an Art. 30 record that rest on an
+assertion, each approval lapsing only when its own field changes, and every PDF is now
+tagged, so a screen reader reads its headings, lists and tables. The approvals sit beside
+the record-level sign-off and change nothing it covers, so no signed record is reopened.
+A PDF written by 0.54.0 differs in its bytes from one 0.53.0 wrote from the same events,
+though its pages draw the same.
 
 - **`qedro ropa` and `qedro rules` say why they failed again** when nothing could be
   projected and the read went wrong, for instance over a directory of exports rather than
