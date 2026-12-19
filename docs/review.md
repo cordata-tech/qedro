@@ -455,6 +455,17 @@ $ qedro status records --against ./lineage --config qedro.yaml --regenerate --as
 $ qedro sign records/fraud.next.json --as "Erika Mustermann" --state approved
 ```
 
+Since 0.55.0 a record's JSON says what it is and, when it is written to a file, which
+version it is ([#99](https://github.com/cordata-tech/qedro/issues/99)), so a reader
+such as a console need not work either out from the file name. `record.title` names it
+in words, the same line its text output starts with followed by the days its evidence
+is from: *Record of processing activities — ACME Finanz GmbH, 2026-07-06 to
+2026-07-26*. `record.replaces` is the file a regenerated version would replace,
+`fraud.json` in `fraud.next.json`, and `null` in the record itself; a record printed
+rather than written leaves it out, since only the file says which version it is. Both
+sit outside what a sign-off covers, so they reopen no approval, and the next version
+of a record built from the same events is still covered by that record's approval.
+
 `--format json --out records/status.json` writes the same as a document: each record,
 its verdict and sign-off, and with `--against` each activity's state and what changed,
 in the words the text uses, for a reader such as a console that shows which signed

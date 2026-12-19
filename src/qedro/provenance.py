@@ -342,6 +342,10 @@ class Record:
     #: A person's sign-off, attached by `--signoff` (#40). Printed beside the
     #: verdict and never read by it: a signature is not evidence.
     signoff: Standing | None = None
+    #: The name of the file the record is written to, set by `--out` and by
+    #: `qedro status --regenerate`, so its JSON can say which record a regenerated
+    #: version would replace (#99). None when it is printed instead.
+    file: str | None = None
 
     @property
     def complete(self) -> bool:

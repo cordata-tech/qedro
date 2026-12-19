@@ -6,6 +6,17 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- Every record's JSON names the record in words and, when written to a file, says
+  which record a regenerated version would replace (#99): `record.title`, such as
+  *Record of processing activities — ACME Finanz GmbH, 2026-07-06 to 2026-07-26*, and
+  `record.replaces`, `fraud.json` in `fraud.next.json` and `null` in `fraud.json`
+  itself. A reader such as the console can then name a record and its regenerated
+  version without reading file names. Both sit outside what a sign-off covers, so no
+  approval reopens; the JSON gains the `record` block beside `qedro`, and nothing else
+  in it moves.
+
 ## 0.54.0 — 2026-12-19
 
 `qedro sign --field` approves the single fields of an Art. 30 record that rest on an

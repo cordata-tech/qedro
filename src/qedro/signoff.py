@@ -448,6 +448,13 @@ def next_version(record: str | Path) -> Path:
     return Path(record).with_name(f"{_stem(record)}{NEXT_SUFFIX}")
 
 
+def replaces(record: str | Path) -> str | None:
+    """The file name of the record a regenerated version would replace, or None
+    when *record* is not one: `record.next.json` → `record.json` (#99)."""
+    name = Path(record).name
+    return f"{_stem(name)}.json" if name.endswith(NEXT_SUFFIX) else None
+
+
 def read_record(path: str | Path) -> Mapping[str, Any]:
     """A record's JSON, refused in a sentence when it is not one qedro wrote."""
     path = Path(path)

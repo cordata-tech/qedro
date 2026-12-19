@@ -96,6 +96,77 @@ def _document(projection: str, view: str = "") -> dict[str, object]:
     return document
 
 
+@singledispatch
+def heading(record: object) -> str:
+    """The line a record's text starts with: what it is and whose, or which dataset.
+
+    One function rather than a string in each renderer, so the JSON's title (#99)
+    and the text's first line cannot drift apart. Empty for a document that is not
+    a record, such as a comparison of two.
+    """
+    return ""
+
+
+@heading.register
+def _(record: Record) -> str:
+    return f"Record of processing activities — {record.controller.name or 'no controller declared'}"
+
+
+@heading.register
+def _(record: quality_module.Record) -> str:
+    return f"Data quality assertion history — {record.controller.name or 'no controller declared'}"
+
+
+@heading.register
+def _(record: provenance_module.Record) -> str:
+    return f"Provenance of {record.dataset}"
+
+
+@heading.register
+def _(record: erasure_module.Record) -> str:
+    return f"Erasure of {record.dataset}"
+
+
+@heading.register
+def _(record: deployer_module.DeployerRecord) -> str:
+    controller = record.controller.name or "no controller declared"
+    return f"AI use cases, deployer view of the Art. 30 record — {controller}"
+
+
+def _period(scope: Scope) -> str:
+    """The days the evidence is from, for a title: both ends, one day, one end, or none."""
+    since, until = scope.since, scope.until
+    if since and until:
+        if since.date() == until.date():
+            return f", {since:%Y-%m-%d}"
+        return f", {since:%Y-%m-%d} to {until:%Y-%m-%d}"
+    if since:
+        return f", from {since:%Y-%m-%d}"
+    if until:
+        return f", until {until:%Y-%m-%d}"
+    return ""
+
+
+def _record_json(record: object) -> dict[str, object] | None:
+    """What the record is, in words, and which record a regenerated version would
+    replace (#99), so a reader such as the console need not work either out from a
+    file name.
+
+    `replaces` is there only when the record was written to a file, since only the
+    file says whether it is a regenerated version; a record printed to stdout leaves
+    it out rather than claim to replace nothing. Outside the hash a sign-off names,
+    as `signoff` is, so stating it reopens no approval.
+    """
+    head = heading(record)
+    if not head:
+        return None
+    named: dict[str, object] = {"title": head + _period(record.scope)}  # type: ignore[attr-defined]
+    file = getattr(record, "file", None)
+    if file is not None:
+        named["replaces"] = signoff.replaces(file)
+    return named
+
+
 def _when(value: datetime | None) -> str:
     return value.isoformat() if value else ""
 
@@ -115,9 +186,7 @@ def text(record: object, *, symbol: bool = True, width: int = 88) -> str:
 
 @text.register
 def _(record: Record, *, symbol: bool = True, width: int = 88) -> str:
-    out: list[str] = []
-    controller = record.controller.name or "no controller declared"
-    out.append(f"Record of processing activities — {controller}")
+    out: list[str] = [heading(record)]
     if record.controller.contact:
         out.append(f"  contact: {record.controller.contact}")
     out.append("")
@@ -580,6 +649,13 @@ def _dumps(payload: dict[str, object], record: object, indent: int) -> str:
     Added only then, so a record nobody signed is byte-identical to before, and
     left out of the hash a sign-off names, so adding it changes nothing it covers.
     """
+    named = _record_json(record)
+    if named is not None:
+        # Beside `qedro`, where a reader looks first for what the document is.
+        ordered = {k: payload.pop(k) for k in ("qedro",) if k in payload}
+        ordered["record"] = named
+        ordered.update(payload)
+        payload = ordered
     standing = getattr(record, "signoff", None)
     if standing is not None:
         payload["signoff"] = {
@@ -1052,9 +1128,7 @@ UNCHECKED_SHOWN = 25
 
 @text.register
 def _(record: quality_module.Record, *, symbol: bool = True, width: int = 88) -> str:
-    out: list[str] = []
-    controller = record.controller.name or "no controller declared"
-    out.append(f"Data quality assertion history — {controller}")
+    out: list[str] = [heading(record)]
     out.append("")
 
     for dataset in record.datasets:
@@ -1232,7 +1306,7 @@ def _(record: quality_module.Record, *, indent: int = 2) -> str:
 
 @text.register
 def _(record: provenance_module.Record, *, symbol: bool = True, width: int = 88) -> str:
-    out: list[str] = [f"Provenance of {record.dataset}", ""]
+    out: list[str] = [heading(record), ""]
 
     for step in record.steps:
         indent = "  " + "  " * step.depth
@@ -1497,7 +1571,7 @@ def _how_text(descendant) -> str:
 
 @text.register
 def _(record: erasure_module.Record, *, symbol: bool = True, width: int = 88) -> str:
-    out = [f"Erasure of {record.dataset}", ""]
+    out = [heading(record), ""]
     out += _detail("tombstone", record.tombstone.describe(), width=width)
     out.append("")
 
@@ -1803,8 +1877,7 @@ def _hang(label: str, value: str, *, width: int) -> list[str]:
 
 @text.register
 def _(record: deployer_module.DeployerRecord, *, symbol: bool = True, width: int = 88) -> str:
-    controller = record.controller.name or "no controller declared"
-    out = [f"AI use cases, deployer view of the Art. 30 record — {controller}", ""]
+    out = [heading(record), ""]
     # One line per sentence rather than one wrapped paragraph, so the wrap
     # cannot strand "Art." from "26" or "2" from "December 2027".
     for paragraph in (

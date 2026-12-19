@@ -1112,7 +1112,7 @@ def _currency(
         regenerated = None
         if regenerate_as and fresh is not None:
             regenerated = _regenerate(
-                path, result, fresh, fresh_text, by=regenerate_as, source=source or "", echo=text
+                path, result, fresh, record, by=regenerate_as, source=source or "", echo=text
             )
         results[origin] = (result, regenerated)
         if text:
@@ -1236,7 +1236,7 @@ def _regenerate(
     signed: Path,
     result: staleness.RecordCheck,
     fresh: dict,
-    fresh_text: str,
+    record: ropa.Record,
     *,
     by: str,
     source: str,
@@ -1260,7 +1260,11 @@ def _regenerate(
             print("    not regenerated: " + ("blocked" if result.blocked else "up to date"))
         return None
     target = signoff.next_version(signed)
-    target.write_text(fresh_text, encoding="utf-8")
+    # Rendered under the name it is written to, so it says which record it would
+    # replace (#99); `fresh` stays as compared, without that.
+    record.file = target.name
+    target.write_text(render.FORMATS["json"](record), encoding="utf-8")
+    record.file = None
     already = signoff.load(signoff.sidecar(target)).state(fresh)
     if already != "draft":
         # The same version was sent before, by this command or by hand; a
@@ -1333,6 +1337,9 @@ def _emit(
     signers: signoff.Signers | None = None,
 ) -> int:
     """Render and deliver, the same way for every projection."""
+    if out:
+        # Only the file says whether this is a regenerated version (#99).
+        record.file = Path(out).name
     if signoff_path:
         # Against the record as built from these events, not as somebody saved
         # it: a sign-off covers this version only if nothing it states changed.
