@@ -292,7 +292,10 @@ class TestEveryFormat:
         def rendered():
             record = PROJECTIONS["ropa"]()
             record.field_review = signoff.load(signoff.sidecar(path)).review(_payload())
-            return render.FORMATS[fmt](record)
+            out = render.FORMATS[fmt](record)
+            # A workbook is a ZIP whose entries carry the time it was written, so
+            # two renders a second apart differ in bytes; what its cells say must not.
+            return as_text(out) if fmt == "xlsx" else out
 
         assert rendered() == rendered()
 
