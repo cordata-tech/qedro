@@ -513,3 +513,47 @@ a directory without review dates writes the same document every day; the trigger
 (`null` for an open item). `not_compared` is the sentence saying which triggers were not
 applied, or `null`. Each record's `signoff` gains `review_by`: the `date`, `from` either
 `approval` or `cycle`, and `says`, or `null` when no date applies.
+
+## Handing an auditor the records for one scope
+
+`qedro pack` collects what a records directory already holds for one domain, one group of
+jobs or one AI use case into a single ZIP, so the auditor receives the records a person
+signed, and a manifest that lets them check the files belong together and are unchanged:
+
+```bash
+qedro pack records/ --domain billing --out billing-evidence.zip
+qedro pack records/ --jobs "acme.crm/*" --out crm-jobs.zip
+qedro pack records/ --use-case acme.fraud/transactions-scored-daily --out fraud-ai.zip
+qedro pack records/ --out everything.zip
+```
+
+It reads the directory the way `qedro status` does and rebuilds nothing, because a record
+rebuilt from lineage would be a new draft rather than the one that was approved. A record
+goes into the pack with the files rendered beside it under the same name (`.pdf`, `.xlsx`,
+`.md`, `.txt`) and its `.signoff.json`. Which records go in follows from what each says:
+
+- an Art. 30 record or a deployer view, when the scope covers at least one of its
+  activities or use cases. It goes in whole, byte for byte as it was signed, even when the
+  scope covers only some of its activities, and the manifest lists the ones it covers;
+- an assertion history, when it holds a dataset one of those activities reads or writes,
+  or, for `--domain`, a dataset of that domain;
+- a provenance chain, when its dataset is one those activities write;
+- an erasure record, when its dataset or one of its descendants is one they touch;
+- a comparison, when one of the two records it compares is in the pack.
+
+`--jobs` matches a pattern the way a rule in `qedro.yaml` does, against `namespace/name`
+first and then the bare name. `--use-case` takes a job as a deployer view lists it, and a
+job that no deployer view in the directory lists is refused with the ones that are.
+
+`MANIFEST.json`, at the top of the archive, states the pack's scope (which records the
+directory holds that the scope left out, and how many JSON files it passed over as not
+records qedro wrote) and lists each record with its own verdict, the reasons it gives, where
+its sign-off stands and what the scope covers in it, then every file with its SHA-256 and
+size. `README.pdf` is the same summary on one page, with one row per record; without the
+`pdf` extra it is `README.md`. Neither says whether the pack as a whole is complete: the
+pack has no mark of its own, because a pack of records that each earned the mark is still
+only as complete as the directory it was drawn from, and a record missing from that
+directory leaves no trace in it.
+
+The same directory gives the same archive byte for byte: entries are stored in path order,
+uncompressed, with a fixed date, so two packs of unchanged records compare equal.

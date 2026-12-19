@@ -20,7 +20,7 @@ import os
 import shlex
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -33,6 +33,7 @@ from . import (
     demo,
     deployer,
     erasure,
+    pack,
     provenance,
     quality,
     render,
@@ -816,6 +817,38 @@ def _rules(
         else rules.text(found, record, origin=origin, held=held)
     )
     _deliver("\n".join(lines) + "\n", out)
+    return 0
+
+
+def _pack(
+    directory: str,
+    *,
+    selector: pack.Selector,
+    config_path: str | None,
+    out: str,
+) -> int:
+    """`qedro pack`: the records a directory holds for one scope, in one archive (#44)."""
+    if not out.endswith(".zip"):
+        raise UsageError(f"--out {out}: a pack is a ZIP archive, so name it with .zip")
+    settings = config_module.load(config_module.find(config_path))
+    signers = _signers(settings)
+
+    def standing(path: Path, payload: Mapping[str, object]) -> str:
+        return signoff.load(signoff.sidecar(path)).standing(payload, signers).describe()
+
+    found = pack.build(directory, selector, standing)
+    try:
+        summary = ("README.pdf", render._pdf_module().pack_document(found))
+    except UsageError:
+        # The PDF extra is optional; the summary is then Markdown, and says the same.
+        summary = ("README.md", pack.markdown(found).encode("utf-8"))
+    found, data = pack.archive(found, Path(directory), summary)
+    Path(out).write_bytes(data)
+    print(f"  {found.statement}")
+    for line in pack.summary_lines(found):
+        print(f"    {line}")
+    print(f"  {pack.CAVEAT}")
+    print(f"  wrote {out}: {words.count(len(found.files) + 1, 'file')}, MANIFEST.json included")
     return 0
 
 
@@ -1801,6 +1834,31 @@ def main(argv: list[str] | None = None) -> int:
     )
     rules_cmd.add_argument("--out", help="write to this file instead of standard output")
 
+    pack_cmd = sub.add_parser(
+        "pack",
+        help="the records a directory holds for one scope, in one ZIP with a manifest",
+        description=(
+            "Bundles the records a directory already holds, as qedro status reads it, for "
+            "one domain, a job pattern or one AI use case, or for everything: each record "
+            "as written and signed, the files rendered beside it, its sign-off file and "
+            "its comparisons, with MANIFEST.json listing every file's SHA-256 and each "
+            "record's own verdict. Nothing is rebuilt, and the pack has no mark of its own."
+        ),
+    )
+    pack_cmd.add_argument("records", help="a directory of records, as qedro status reads it")
+    scope_group = pack_cmd.add_mutually_exclusive_group()
+    scope_group.add_argument("--domain", metavar="NAME", help="the activities of one domain")
+    scope_group.add_argument(
+        "--jobs",
+        metavar="PATTERN",
+        help="the activities whose job matches PATTERN, as a rule in qedro.yaml matches",
+    )
+    scope_group.add_argument(
+        "--use-case", metavar="JOB", help="one AI use case, as a deployer view names it"
+    )
+    pack_cmd.add_argument("--config", help="qedro.yaml, for the allowed signers file")
+    pack_cmd.add_argument("--out", required=True, help="the archive to write, ending in .zip")
+
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     # The env var is for CI logs and containers, where nobody is around to
@@ -1878,6 +1936,16 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.command == "reproduce":
             return _reproduce(args.record, out=args.out)
+        if args.command == "pack":
+            if args.domain:
+                selector = pack.Selector("domain", args.domain)
+            elif args.jobs:
+                selector = pack.Selector("jobs", args.jobs)
+            elif args.use_case:
+                selector = pack.Selector("use_case", args.use_case)
+            else:
+                selector = pack.Selector("all")
+            return _pack(args.records, selector=selector, config_path=args.config, out=args.out)
         if args.command == "rules":
             return _rules(
                 args.source,

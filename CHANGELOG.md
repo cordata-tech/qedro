@@ -8,6 +8,17 @@ before `1.0`.
 
 ## Unreleased
 
+- **`qedro pack` hands an auditor the records for one scope in one archive** (#44).
+  `qedro pack records/ --domain billing --out billing.zip` collects what a records
+  directory already holds for a domain, a job pattern (`--jobs`) or an AI use case
+  (`--use-case`), or everything without a flag: each record as it was written and
+  signed, the PDF, workbook and other files rendered beside it, its sign-off file, and
+  the comparisons made of it. Nothing is rebuilt, and an Art. 30 record goes in whole
+  even when the scope covers part of it. `MANIFEST.json` lists every file's SHA-256 and
+  each record's own verdict, sign-off and what the scope covers in it, and `README.pdf`
+  (`README.md` without the `pdf` extra) is that summary on one page. The pack has no mark
+  of its own and never combines the verdicts into one. The same directory gives the same
+  archive bytes. See [docs/review.md](docs/review.md#handing-an-auditor-the-records-for-one-scope).
 - **Every PDF declares that it is in English.** The Art. 30 record, the provenance chain
   and the erasure record now carry the document language (`/Lang en`), so a screen reader
   reads them in an English voice instead of guessing from the system's settings (#92).

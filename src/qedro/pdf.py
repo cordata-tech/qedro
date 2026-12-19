@@ -1228,3 +1228,63 @@ def ropa_document(record: Any) -> bytes:
         footer=f"record of processing activities, {name}",
         complete=record.complete,
     )
+
+
+# --- evidence pack ------------------------------------------------------------
+
+
+def pack_document(pack: Any) -> bytes:
+    """The one-page summary at the top of an evidence pack (#44).
+
+    One row per record, each with its own verdict and sign-off. There is no line
+    combining them, and the square beside the wordmark stays empty: the pack has
+    no mark of its own.
+    """
+    from .pack import CAVEAT
+
+    body: list[Flowable] = [_p("Evidence pack", TITLE), Spacer(1, 4)]
+    body += [_p(pack.statement), Spacer(1, 4), _p(CAVEAT, SMALL), Spacer(1, 8)]
+    if pack.parts:
+        rows = [[_p(h, SMALL) for h in ("Record", "Kind", "Verdict", "Sign-off")]]
+        for part in pack.parts:
+            first = (
+                f", {words.count(len(part.reasons), 'reason')}; the first: {_plain(part.reasons[0])}"
+                if part.reasons
+                else ""
+            )
+            rows.append(
+                [
+                    _key(part.file, 50 * mm),
+                    _p(part.kind, CELL),
+                    _p(part.verdict + first, CELL),
+                    _p(part.signoff or "not a record anybody signs", CELL),
+                ]
+            )
+        table = Table(
+            rows,
+            colWidths=[50 * mm, 24 * mm, WIDTH - 124 * mm, 50 * mm],
+            hAlign="LEFT",
+            repeatRows=1,
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.5, MUTED),
+                    ("LEFTPADDING", (0, 0), (0, -1), 0),
+                ]
+            )
+        )
+        body.append(table)
+    else:
+        body.append(_p("The scope covers no record in the directory."))
+    body += [
+        Spacer(1, 8),
+        _p("MANIFEST.json lists every file in the pack with its SHA-256.", SMALL),
+    ]
+    return _document(
+        f"Evidence pack — {pack.selector.describe()}",
+        body,
+        footer=f"evidence pack, {pack.selector.describe()}",
+        complete=False,
+    )

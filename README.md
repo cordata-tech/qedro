@@ -42,7 +42,10 @@ what runs and lists what is due for review, by date or because what runs changed
 --if-changed` names the signed records it would reopen
 ([docs/art30-record.md](docs/art30-record.md#what-a-rule-governs-and-what-an-edit-reopens)).
 The AI Act's deployer questions are a view of the Art. 30 record, `qedro ropa --view
-deployer`.
+deployer`. For an audit, `qedro pack` puts the records a directory holds for one domain,
+job pattern or AI use case into one ZIP, as they were signed, with a manifest of each
+file's SHA-256 and each record's own verdict
+([docs/review.md](docs/review.md#handing-an-auditor-the-records-for-one-scope)).
 
 ## Try it
 
@@ -150,7 +153,7 @@ when the place they go today cannot give them back, and what the first hour prod
 | | |
 |---|---|
 | [docs/art30-record.md](docs/art30-record.md) | the Art. 30 record: what it reads, what only a person can say, output and configuration, the deployer view |
-| [docs/review.md](docs/review.md) | comparing records, signing them off with four eyes and your own SSH key, whether a signed record still describes what runs, and what is due for review |
+| [docs/review.md](docs/review.md) | comparing records, signing them off with four eyes and your own SSH key, whether a signed record still describes what runs, what is due for review, and packing the records for one scope for an auditor |
 | [docs/provenance.md](docs/provenance.md) · [docs/quality.md](docs/quality.md) · [docs/erasure.md](docs/erasure.md) | the other three documents |
 | [docs/sources.md](docs/sources.md) | every place qedro reads OpenLineage from |
 | [docs/art30-facet.md](docs/art30-facet.md) | the `processing` facet, for anyone who wants to emit it |
