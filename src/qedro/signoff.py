@@ -45,7 +45,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import signing
+from . import fieldreview, signing
 from .errors import UsageError
 
 #: The states, in order. `draft` is where every version of a record starts.
@@ -229,9 +229,29 @@ class Signers:
 
 @dataclass(frozen=True)
 class SignOff:
-    """Every entry in a sign-off file, oldest first."""
+    """Every entry in a sign-off file, oldest first, and the approvals of single
+    fields beside them (#41), which never change what an entry covers."""
 
     entries: tuple[Entry, ...] = ()
+    approvals: tuple[fieldreview.Approval, ...] = ()
+
+    def review(
+        self, payload: Mapping[str, Any], signers: Signers | None = None
+    ) -> fieldreview.Review:
+        """Where each field of an Art. 30 record stands against the approvals (#41),
+        each signed approval checked against *signers*."""
+        chosen = signers or Signers()
+
+        def check(approval: fieldreview.Approval) -> signing.Verification:
+            return signing.verify(
+                approval.message(),
+                approval.signature,
+                at=approval.at,
+                allowed_signers=chosen.allowed,
+                revoked=chosen.revoked,
+            )
+
+        return fieldreview.review(payload, self.approvals, check=check)
 
     def for_record(self, payload: Mapping[str, Any]) -> tuple[Entry, ...]:
         """The entries that cover this record, each checked under its own coverage."""
@@ -471,11 +491,51 @@ def load(path: str | Path) -> SignOff:
             )
             for e in raw["entries"]
         )
+        approvals = tuple(fieldreview.Approval.from_json(a) for a in raw.get("fields", ()))
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         raise UsageError(f"{path} is not a sign-off file qedro can read") from None
     if any(e.state not in STATES for e in entries):
         raise UsageError(f"{path} names a state that is not one of {', '.join(STATES)}")
-    return SignOff(entries)
+    return SignOff(entries, approvals)
+
+
+def _write(path: Path, record: str | Path, current: SignOff) -> None:
+    """The sign-off file, whole: every entry, then every field approval (#41)."""
+    path.write_text(
+        json.dumps(
+            {
+                "qedro_signoff": FORMAT,
+                # The record the file belongs to, also when the entry is for its
+                # regenerated version: one file, one record.
+                "record": f"{_stem(record)}.json",
+                "entries": [
+                    {
+                        "record_sha256": e.record_sha256,
+                        "coverage": e.coverage,
+                        "state": e.state,
+                        "by": e.by,
+                        "at": e.at.isoformat(),
+                        **({"note": e.note} if e.note else {}),
+                        **({"signature": e.signature.to_json()} if e.signature else {}),
+                        **({"snapshot": e.snapshot.to_json()} if e.snapshot else {}),
+                        **({"review_by": e.review_by.isoformat()} if e.review_by else {}),
+                    }
+                    for e in current.entries
+                ],
+                # Only once there is one, so a file without field approvals reads
+                # exactly as qedro before 0.54.0 wrote it.
+                **(
+                    {"fields": [a.to_json() for a in current.approvals]}
+                    if current.approvals
+                    else {}
+                ),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def sign(
@@ -578,36 +638,86 @@ def sign(
         if staged is not None:
             staged.discard()
         raise
-    entries = [*current.entries, entry]
-    path.write_text(
-        json.dumps(
-            {
-                "qedro_signoff": FORMAT,
-                # The record the file belongs to, also when the entry is for its
-                # regenerated version: one file, one record.
-                "record": f"{_stem(record)}.json",
-                "entries": [
-                    {
-                        "record_sha256": e.record_sha256,
-                        "coverage": e.coverage,
-                        "state": e.state,
-                        "by": e.by,
-                        "at": e.at.isoformat(),
-                        **({"note": e.note} if e.note else {}),
-                        **({"signature": e.signature.to_json()} if e.signature else {}),
-                        **({"snapshot": e.snapshot.to_json()} if e.snapshot else {}),
-                        **({"review_by": e.review_by.isoformat()} if e.review_by else {}),
-                    }
-                    for e in entries
-                ],
-            },
-            indent=2,
-            ensure_ascii=False,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    _write(path, record, replace(current, entries=(*current.entries, entry)))
     return path, entry
+
+
+def approve_fields(
+    record: str | Path,
+    names: Sequence[str],
+    *,
+    by: str,
+    at: datetime,
+    note: str = "",
+    four_eyes: bool = True,
+    key: str | Path | None = None,
+) -> tuple[Path, tuple[fieldreview.Approval, ...]]:
+    """Approve flagged fields of an Art. 30 record one by one (#41): `all`, or each
+    named `<activity>:<item>`. A field whose current value already has an approval
+    standing is passed over, so approving `all` again adds only what changed.
+
+    Each approval hashes its own field and nothing else, so it lapses when that
+    field changes and stands while the rest of the record moves. Nothing here
+    touches the record-level entries or what they cover.
+
+    With *four_eyes*, whoever sent this version of the record for sign-off cannot
+    approve its fields either. With *key*, each approval is signed with it (#72).
+    """
+    if not by.strip():
+        raise UsageError("an approval needs a name — add --as 'Erika Mustermann'")
+    payload = read_record(record)
+    if kind(payload) != "ropa/art30":
+        raise UsageError(
+            f"--field approves fields of an Art. 30 record; {Path(record).name} is a "
+            f"{kind(payload) or 'document of no known kind'}"
+        )
+    path = sidecar(record)
+    current = load(path)
+    if four_eyes:
+        prepared = preparer(current.for_record(payload))
+        if prepared is not None and same_person(prepared.by, by):
+            raise UsageError(
+                f"{by.strip()} sent this version of {Path(record).name} for sign-off, so "
+                f"cannot approve its fields too: four eyes asks for a second person. Have "
+                f"someone else approve them, or set `signoff: {{four_eyes: false}}` in "
+                f"qedro.yaml where one person does both."
+            )
+    standing = {
+        (r.field.activity, r.field.item) for r in current.review(payload).fields if r.approval
+    }
+    chosen = [f for f in fieldreview.select(payload, names) if (f.activity, f.item) not in standing]
+    if not chosen:
+        raise UsageError(
+            f"every field named already has an approval standing for its current value in {path}"
+        )
+    added = []
+    for f in chosen:
+        approval = fieldreview.Approval(
+            activity=f.activity,
+            item=f.item,
+            sha256=f.sha256,
+            by=by.strip(),
+            at=at,
+            note=note.strip(),
+        )
+        if key is not None:
+            approval = replace(approval, signature=signing.sign(approval.message(), key))
+            request = preparer(current.for_record(payload))
+            if (
+                four_eyes
+                and request is not None
+                and request.signature is not None
+                and approval.signature is not None
+                and request.signature.fingerprint == approval.signature.fingerprint
+            ):
+                raise UsageError(
+                    f"the request to sign off this version of {Path(record).name} was signed "
+                    "with the same key as these approvals, so they cannot be made with it: "
+                    "four eyes asks for a second person, whatever name is typed"
+                )
+        added.append(approval)
+    _write(path, record, replace(current, approvals=(*current.approvals, *added)))
+    return path, tuple(added)
 
 
 def _four_eyes_by_key(

@@ -6,6 +6,19 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- **`qedro sign --field` approves single fields of an Art. 30 record (#41).** A field
+  whose value came from the mapping file, a declared activity or nobody, or that names a
+  value the vocabulary does not define, is flagged; `--field <activity>:<item>` approves
+  one and `--field all` every one not yet approved. Each approval holds its own field's
+  hash and lapses only when that field changes. `--signoff` prints each flagged field
+  with who approved it in every format, and the JSON gains `field_review`, listing every
+  field with its state. Approving a field never makes it evidence: `complete`, the
+  reasons and the mark are unchanged. The approvals sit under `fields` in the sign-off
+  file, beside the record-level entries, and change nothing a sign-off covers, so no
+  existing approval reopens and a file without them is written exactly as before.
+
 ## 0.53.0 — 2026-12-19
 
 `qedro pack` collects the records a directory already holds for one domain, job pattern or

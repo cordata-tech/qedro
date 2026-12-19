@@ -561,6 +561,9 @@ class Record:
     #: A person's sign-off, attached by `--signoff` (#40). Printed beside the
     #: verdict and never read by it: a signature is not evidence.
     signoff: Standing | None = None
+    #: Each field against the approvals of single fields, attached by `--signoff`
+    #: with the sign-off (#41). Never read by the verdict: an approval is not evidence.
+    field_review: Any = None
     #: What each field answers in the regulation, for the explanations (#48).
     references: References = field(default_factory=References)
     #: The field checks run on each activity (#51), or `None`. Printed apart from the

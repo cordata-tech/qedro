@@ -219,6 +219,46 @@ key that is still held could sign an entry dated before its retirement. The sign
 commit that added the entry is the check on when it was added, and with signed entries
 and signed commits the sign-off file's history says both who approved and when.
 
+### Approving only the fields that need a person
+
+Since 0.54.0. A record-level approval vouches for every field equally, although a
+purpose read from the `processing` facet a job emitted is the pipeline's own statement
+and a purpose from the mapping file is somebody's assertion. `qedro sign --field`
+approves the asserted fields one at a time, so a reviewer's name ends up only beside
+what they actually checked. A field is *flagged* when its value came from the mapping
+file, from a declared activity, from nobody (absent), or when it names a value the
+vocabulary does not define; every other field is *evidenced*. Each field is named as
+`<activity>:<item>`, where the item is `purpose`, `legal_basis`, `recipients`,
+`security_measures` or a classification such as `data_category=financial`:
+
+```console
+$ qedro sign record.json --as "Erika Mustermann" \
+    --field acme.billing/dunning-weekly:purpose \
+    --field acme.billing/dunning-weekly:legal_basis --note "checked with billing"
+  approved acme.billing/dunning-weekly:purpose
+  approved acme.billing/dunning-weekly:legal_basis
+  record.json: 36 flagged fields: 2 approved by Erika Mustermann, 34 not yet approved; 39 evidenced fields, not reviewed
+  an approval records who accepted an assertion; it does not make it evidence and does not change the verdict
+```
+
+`--field all` approves every flagged field that has no approval standing for its current
+value, and an evidenced field is refused, since nobody was asked to check it. Each
+approval holds the SHA-256 of its own field's value and provenance, and lapses only
+when that field changes: rebuild the record with a different purpose for one job and
+only that job's purpose goes back to *not yet approved*, saying that the approval on
+file is for an earlier value, while every other approval stands. Four eyes applies as
+it does to a record: whoever sent this version for sign-off cannot approve its fields,
+by name or, with `--key`, by key.
+
+The approvals live in `record.signoff.json` beside the record-level entries, under
+`fields`, and never change what those entries cover, so adding one reopens no approval.
+`--signoff` on `qedro ropa` prints every flagged field with who approved it, or that it
+is not yet approved, in every format. The JSON's `field_review` lists every field,
+evidenced ones included, with its `state`, and the workbook gives them a sheet of their
+own. **Approving a field does not make it evidence:** it keeps the provenance it had,
+and approving every flagged field leaves `complete`, the reasons and the mark exactly
+as they were.
+
 ### Keeping what an approved record was built from
 
 A sign-off names the hash of what the record states, which shows the record has not

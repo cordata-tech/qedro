@@ -643,6 +643,36 @@ def _sign(
     return 0
 
 
+def _approve_fields(
+    record: str,
+    names: Sequence[str],
+    *,
+    by: str,
+    note: str,
+    config_path: str | None = None,
+    key: str | None = None,
+) -> int:
+    """Approve single flagged fields of an Art. 30 record (#41), with four eyes as
+    qedro.yaml sets it, each signed with *key* when one is given."""
+    settings = config_module.load(config_module.find(config_path))
+    path, added = signoff.approve_fields(
+        record,
+        names,
+        by=by,
+        at=datetime.now(UTC).replace(microsecond=0),
+        note=note,
+        four_eyes=settings.four_eyes,
+        key=key,
+    )
+    for approval in added:
+        print(f"  approved {approval.name}")
+    review = signoff.load(path).review(signoff.read_record(record), _signers(settings))
+    print(f"  {Path(record).name}: {review.describe()}")
+    print(f"  {review.CAVEAT}")
+    print(f"  wrote {path}")
+    return 0
+
+
 def _reproduce(record: str, *, out: str | None = None) -> int:
     """Build a record again from the snapshot its approval froze, and say whether
     it states what was approved (#53)."""
@@ -1310,6 +1340,10 @@ def _emit(
             raise UsageError(f"no sign-off file at {signoff_path}")
         payload = json.loads(render.FORMATS["json"](record))
         record.signoff = signoff.standing_of(payload, signoff_path, signers)
+        if isinstance(record, ropa.Record):
+            # Each field against the approvals of single fields (#41), which stand
+            # or lapse field by field, whatever the record-level entries say.
+            record.field_review = signoff.load(signoff_path).review(payload, signers)
     renderer = render.FORMATS[fmt]
     rendered = renderer(record, symbol=symbol) if fmt == "text" else renderer(record)
     # On request only in text and Markdown, which a person reads top to bottom
@@ -1668,8 +1702,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     sign_cmd.add_argument("record", help="the record's JSON, as --out record.json wrote it")
     sign_cmd.add_argument("--as", dest="by", required=True, help="who is signing, by name")
+    sign_cmd.add_argument("--state", choices=list(signoff.STATES), help="the state to move to")
     sign_cmd.add_argument(
-        "--state", required=True, choices=list(signoff.STATES), help="the state to move to"
+        "--field",
+        action="append",
+        default=[],
+        metavar="ACTIVITY:ITEM",
+        help="instead of --state: approve one flagged field of an Art. 30 record, named "
+        "as qedro ropa --signoff lists it (acme.billing/dunning-weekly:purpose), or every "
+        "flagged field with `all`; may be repeated. Each approval holds its field's "
+        "SHA-256 and lapses only when that field changes",
     )
     sign_cmd.add_argument("--note", default="", help="a sentence kept with the entry")
     sign_cmd.add_argument(
@@ -1920,7 +1962,26 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.command == "demo":
             return _demo(args.directory)
+        if args.command == "sign" and args.field:
+            if args.state or args.freeze or args.review_by:
+                raise UsageError(
+                    "--field approves single fields and leaves the record's state as it is; "
+                    "use --state, --freeze and --review-by in a sign-off of their own"
+                )
+            return _approve_fields(
+                args.record,
+                args.field,
+                by=args.by,
+                note=args.note,
+                config_path=args.config,
+                key=args.key,
+            )
         if args.command == "sign":
+            if not args.state:
+                raise UsageError(
+                    "qedro sign needs --state, to move the record, or --field, to approve "
+                    "single flagged fields of an Art. 30 record"
+                )
             return _sign(
                 args.record,
                 state=args.state,

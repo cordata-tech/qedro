@@ -206,7 +206,52 @@ def _signoff(record: Any) -> list[Flowable]:
         Spacer(1, 4),
         _p(f"Sign-off: {standing.describe()}"),
         _p(f"A sign-off is {standing.CAVEAT}.", SMALL),
+        *_field_review(record),
     ]
+
+
+def _field_review(record: Any) -> list[Flowable]:
+    """Each flagged field and who approved it, when `--signoff` attached a review (#41).
+    The evidenced fields are counted in the line above the table, not listed."""
+    review = getattr(record, "field_review", None)
+    if review is None:
+        return []
+    out: list[Flowable] = [
+        Spacer(1, 4),
+        _p(f"Field review: {review.describe()}"),
+        _p(f"{review.CAVEAT[0].upper()}{review.CAVEAT[1:]}.", SMALL),
+    ]
+    if review.flagged:
+        rows = [[_p(h, SMALL) for h in ("Field", "Value", "From", "Review")]]
+        for r in review.flagged:
+            said = r.field.provenance
+            if r.field.unrecognised:
+                said += ", not in the vocabulary"
+            rows.append(
+                [
+                    _key(r.field.name, 62 * mm),
+                    _p(r.field.value, CELL),
+                    _p(said, CELL),
+                    _p(r.describe(), CELL),
+                ]
+            )
+        table = Table(
+            rows,
+            colWidths=[62 * mm, 40 * mm, 26 * mm, WIDTH - 128 * mm],
+            hAlign="LEFT",
+            repeatRows=1,
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.5, MUTED),
+                    ("LEFTPADDING", (0, 0), (0, -1), 0),
+                ]
+            )
+        )
+        out.append(table)
+    return out
 
 
 def _scope(

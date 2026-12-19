@@ -121,6 +121,8 @@ def workbook(record: Record) -> bytes:
     _explanations(book.create_sheet("Explanations"), record)
     if record.checks is not None:
         _field_checks(book.create_sheet("Checks"), record.checks)
+    if record.field_review is not None:
+        _field_review(book.create_sheet("Field review"), record.field_review)
     _requirements(book.create_sheet("Requirements"), record)
     _scope(book.create_sheet("Scope"), record)
 
@@ -165,6 +167,57 @@ def _field_checks(sheet: Any, checked: Any) -> None:
             if result.outcome != "pass":
                 sheet.cell(row=row, column=4).fill = ASSERTED_FILL
     _filters(sheet, CHECK_COLUMNS, row - HEADER_ROW)
+
+
+REVIEW_COLUMNS: tuple[tuple[str, int], ...] = (
+    ("Activity", 38),
+    ("Item", 30),
+    ("Art. 30(1)", 10),
+    ("Value", 36),
+    ("From", 22),
+    ("State", 22),
+    ("Approved by", 24),
+    ("On", 12),
+    ("Review", 60),
+)
+
+
+def _field_review(sheet: Any, review: Any) -> None:
+    """Every field of the record and where it stands (#41), evidenced ones included,
+    so a filter on State shows each group whole."""
+    sheet["A1"] = "Field review"
+    sheet["A1"].font = TITLE
+    sheet["A2"] = review.describe()
+    sheet["A3"] = review.CAVEAT
+    sheet["A3"].font = STRONG
+    _header(sheet, REVIEW_COLUMNS, row=HEADER_ROW)
+    names = {
+        "evidenced": "evidenced, not reviewed",
+        "approved": "approved",
+        "flagged": "not yet approved",
+    }
+    row = HEADER_ROW
+    for r in review.fields:
+        row += 1
+        said = r.field.provenance + (", not in the vocabulary" if r.field.unrecognised else "")
+        values = (
+            r.field.activity,
+            r.field.item,
+            r.field.art30,
+            r.field.value,
+            said,
+            names[r.state],
+            r.approval.by if r.approval else "",
+            r.approval.at.date().isoformat() if r.approval else "",
+            r.describe(),
+        )
+        for index, value in enumerate(values, start=1):
+            cell = sheet.cell(row=row, column=index, value=value)
+            cell.alignment = WRAP if index in (4, 9) else TOP
+        # Tinted while a flagged field waits; the State cell says so in words.
+        if r.state == "flagged":
+            sheet.cell(row=row, column=6).fill = ASSERTED_FILL
+    _filters(sheet, REVIEW_COLUMNS, row - HEADER_ROW)
 
 
 def _header(sheet: Any, columns: tuple[tuple[str, int], ...], row: int = 1) -> None:

@@ -34,7 +34,8 @@ record, the provenance of a published dataset, and what an erasure reached.*
 
 Around them: `qedro diff` compares two records, `qedro sign` records who prepared and
 who approved one, with four eyes, each entry optionally signed with the signer's own SSH
-key and checked against an allowed-signers file, `qedro sign --freeze` keeps the events
+key and checked against an allowed-signers file, `qedro sign --field` approves only the
+fields of an Art. 30 record that rest on an assertion, one by one, `qedro sign --freeze` keeps the events
 and documents an approved Art. 30 record was built from so `qedro reproduce` can build it
 again later, and `qedro status --against` says whether a signed record still describes
 what runs and lists what is due for review, by date or because what runs changed

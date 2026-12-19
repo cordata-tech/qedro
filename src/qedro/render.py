@@ -382,7 +382,35 @@ def _signoff_text(record) -> list[str]:
     standing = getattr(record, "signoff", None)
     if standing is None:
         return []
-    return [f"  sign-off: {standing.describe()}", f"    {standing.CAVEAT}"]
+    return [f"  sign-off: {standing.describe()}", f"    {standing.CAVEAT}"] + _field_review_text(
+        record
+    )
+
+
+def _field_review_text(record) -> list[str]:
+    """Each flagged field and who approved it, when `--signoff` attached a review (#41).
+
+    The evidenced fields are counted rather than listed: each already says in the
+    record that it came from a facet, and nobody reviewed it."""
+    review = getattr(record, "field_review", None)
+    if review is None:
+        return []
+    out = [f"  field review: {review.describe()}", f"    {review.CAVEAT}"]
+    for r in review.flagged:
+        out.append(f"    {r.field.name}  {r.field.value} ({_from(r.field)})")
+        out.append(f"      {r.describe()}")
+    return out
+
+
+def _from(field) -> str:
+    """Where a field's value came from, in the words the record uses."""
+    said = field.provenance
+    return f"{said}, not in the vocabulary" if field.unrecognised else said
+
+
+def _cell(text: str) -> str:
+    """Text safe inside a Markdown table cell: no pipe ends the cell early."""
+    return " ".join(text.split()).replace("|", "\\|")
 
 
 def _wrap(paragraph: str, width: int) -> list[str]:
@@ -514,6 +542,16 @@ def _verdict_markdown(record, earned: str, *, withheld: str = "record") -> list[
         )
     if (standing := getattr(record, "signoff", None)) is not None:
         out += [f"**Sign-off:** {standing.describe()} _({standing.CAVEAT})_", ""]
+    if (review := getattr(record, "field_review", None)) is not None:
+        out += [f"**Field review:** {review.describe()} _({review.CAVEAT})_", ""]
+        if review.flagged:
+            out += ["| Field | Value | From | Review |", "|---|---|---|---|"]
+            out += [
+                f"| `{r.field.name}` | {_cell(r.field.value)} | {_from(r.field)} | "
+                f"{_cell(r.describe())} |"
+                for r in review.flagged
+            ]
+            out.append("")
     return out
 
 
@@ -564,6 +602,42 @@ def _dumps(payload: dict[str, object], record: object, indent: int) -> str:
             "earlier_version_signed": standing.earlier is not None,
             "describe": standing.describe(),
             "caveat": standing.CAVEAT,
+        }
+    review = getattr(record, "field_review", None)
+    if review is not None:
+        # Every field, evidenced ones included, so a reader such as the console can
+        # show each one's state without working it out (#41). Outside the hash a
+        # sign-off names, as `signoff` is.
+        payload["field_review"] = {
+            "counts": {
+                "flagged": len(review.flagged),
+                "approved": review.count("approved"),
+                "not_yet_approved": review.count("flagged"),
+                "evidenced": review.count("evidenced"),
+            },
+            "approvers": [{"by": by, "fields": n} for by, n in review.approvers()],
+            "fields": [
+                {
+                    "field": r.field.name,
+                    "activity": r.field.activity,
+                    "item": r.field.item,
+                    "art30": r.field.art30 or None,
+                    "declared": r.field.declared,
+                    "value": r.field.value,
+                    "provenance": r.field.provenance,
+                    "unrecognised": r.field.unrecognised,
+                    "state": r.state,
+                    "approved_by": r.approval.by if r.approval else None,
+                    "approved_at": r.approval.at.isoformat() if r.approval else None,
+                    "note": (r.approval.note or None) if r.approval else None,
+                    "signature": signoff.checked_json(r.check),
+                    "earlier_value_approved": r.earlier is not None,
+                    "describe": r.describe(),
+                }
+                for r in review.fields
+            ],
+            "describe": review.describe(),
+            "caveat": review.CAVEAT,
         }
     return _json.dumps(payload, indent=indent, ensure_ascii=False) + "\n"
 
