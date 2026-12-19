@@ -516,9 +516,10 @@ applied, or `null`. Each record's `signoff` gains `review_by`: the `date`, `from
 
 ## Handing an auditor the records for one scope
 
-`qedro pack` collects what a records directory already holds for one domain, one group of
-jobs or one AI use case into a single ZIP, so the auditor receives the records a person
-signed, and a manifest that lets them check the files belong together and are unchanged:
+Since 0.53.0, `qedro pack` collects what a records directory already holds for one
+domain, one group of jobs or one AI use case into a single ZIP, so the auditor receives
+the records a person signed, and a manifest that lets them check the files belong
+together and are unchanged:
 
 ```bash
 qedro pack records/ --domain billing --out billing-evidence.zip

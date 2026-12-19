@@ -6,7 +6,13 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.53.0 — 2026-12-19
+
+`qedro pack` collects the records a directory already holds for one domain, job pattern or
+AI use case into one ZIP for an auditor, as they were signed, with a manifest of each
+file's SHA-256 and each record's own verdict. Every PDF now also declares its language,
+so a PDF written by 0.52.0 and one written by 0.53.0 from the same events differ in that
+entry. No JSON field a sign-off covers changes, so no signed record is reopened.
 
 - **`qedro pack` hands an auditor the records for one scope in one archive** (#44).
   `qedro pack records/ --domain billing --out billing.zip` collects what a records
