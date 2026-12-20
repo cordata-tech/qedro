@@ -6,7 +6,14 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.55.0 — 2026-12-20
+
+Each record's JSON now names the record in words and says which record a regenerated
+version would replace, so a reader such as the console no longer works either out from
+file names, and a workbook is now the same bytes whenever it is written from the same
+input. Neither changes what a sign-off covers, so no approval reopens. A workbook written
+by 0.55.0 differs in its bytes from one 0.54.0 wrote from the same events, though its
+cells are the same.
 
 - Every record's JSON names the record in words and, when written to a file, says
   which record a regenerated version would replace (#99): `record.title`, such as
