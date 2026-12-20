@@ -7,13 +7,17 @@ from __future__ import annotations
 import dataclasses
 import json
 from datetime import UTC, datetime
+from io import BytesIO
 
 import pytest
+from openpyxl import load_workbook
+from pypdf import PdfReader
 
 from qedro import render, signoff
 from qedro.__main__ import main
 
-from .test_render import PROJECTIONS
+from .as_text import as_text
+from .test_render import PROJECTIONS, formats_for
 
 RECORD = ["ropa", "demo/lineage-declared", "--config", "demo/qedro.yaml"]
 
@@ -69,6 +73,34 @@ class TestTheTitle:
         out = tmp_path / "diff.json"
         main(["diff", str(before), str(after), "--format", "json", "--out", str(out)])
         assert "record" not in json.loads(out.read_text())
+
+
+#: Every projection with each document format it has, so a projection that gains a
+#: PDF is covered here the day its renderer is registered (#37).
+DOCUMENTS = [
+    (projection, fmt)
+    for projection, make in sorted(PROJECTIONS.items())
+    for fmt in ("pdf", "xlsx")
+    if fmt in formats_for(type(make()))
+]
+
+
+class TestEveryDocumentPrintsTheTitle:
+    """#101: the PDF and the workbook name the record as its JSON does, so a reader
+    handed either can match it with the record the console shows."""
+
+    @pytest.mark.parametrize(("projection", "fmt"), DOCUMENTS)
+    def test_the_document_opens_with_the_title_and_files_under_it(self, projection, fmt):
+        record = PROJECTIONS[projection]()
+        title = json.loads(render.json(record))["record"]["title"]
+        rendered = render.FORMATS[fmt](record)
+        if fmt == "xlsx":
+            book = load_workbook(BytesIO(rendered))
+            assert book.worksheets[0]["A1"].value == title
+            assert book.properties.title == title
+        else:
+            assert title in as_text(rendered)
+            assert PdfReader(BytesIO(rendered)).metadata.title == title
 
 
 class TestWhichVersion:

@@ -6,6 +6,17 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- The PDF and the workbook open with the record's name in words, the `record.title` its
+  JSON carries, and file under it as their document title (#101). The Art. 30
+  record, its deployer view and the assertion history used to open with the kind of
+  record alone, the controller on the line below, and no title gave the days the
+  evidence is from; now each reads
+  like *Record of processing activities — ACME Finanz GmbH, 2026-07-06 to 2026-07-26*,
+  so a printed record can be matched with the one the console shows. Only the first
+  cell, the page title and the document properties change; no sign-off reopens.
+
 ## 0.55.0 — 2026-12-20
 
 Each record's JSON now names the record in words and says which record a regenerated

@@ -147,6 +147,17 @@ def _period(scope: Scope) -> str:
     return ""
 
 
+def title(record: object) -> str:
+    """The record's name in words: its heading and the days its evidence is from.
+
+    The JSON's `record.title` (#99), and the title the PDF and the workbook open with
+    and file under (#101), so a reader handed any of them can match it with the
+    others. Empty for a document that is not a record.
+    """
+    head = heading(record)
+    return head + _period(record.scope) if head else ""  # type: ignore[attr-defined]
+
+
 def _record_json(record: object) -> dict[str, object] | None:
     """What the record is, in words, and which record a regenerated version would
     replace (#99), so a reader such as the console need not work either out from a
@@ -157,10 +168,10 @@ def _record_json(record: object) -> dict[str, object] | None:
     it out rather than claim to replace nothing. Outside the hash a sign-off names,
     as `signoff` is, so stating it reopens no approval.
     """
-    head = heading(record)
-    if not head:
+    named_as = title(record)
+    if not named_as:
         return None
-    named: dict[str, object] = {"title": head + _period(record.scope)}  # type: ignore[attr-defined]
+    named: dict[str, object] = {"title": named_as}
     file = getattr(record, "file", None)
     if file is not None:
         named["replaces"] = signoff.replaces(file)

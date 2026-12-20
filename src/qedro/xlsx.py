@@ -144,13 +144,22 @@ def _saved(book: Any) -> bytes:
     return out.getvalue()
 
 
+def _title(record: Any) -> str:
+    """The record's name in words, as its JSON gives it (#99), for the first cell and
+    the document properties (#101): one function names the record in every format,
+    so a reader can match a workbook with the record the console shows."""
+    from .render import title
+
+    return title(record)
+
+
 def workbook(record: Record) -> bytes:
     """The record as ``.xlsx`` bytes, ready to be written or handed on."""
     book = Workbook()
     # Document properties, because a file that leaves a DPO's outbox should say
     # what made it without anyone having to open it.
     book.properties.creator = "qedro"
-    book.properties.title = "Record of processing activities"
+    book.properties.title = _title(record)
     book.properties.description = record.scope.OUT_OF_VIEW
 
     _activities(book.active, record)
@@ -315,7 +324,7 @@ def _requirements(sheet: Any, record: Record) -> None:
 def _activities(sheet: Any, record: Record) -> None:
     sheet.title = "Art. 30 record"
 
-    sheet["A1"] = "Record of processing activities"
+    sheet["A1"] = _title(record)
     sheet["A1"].font = TITLE
     # Art. 30(1)(a). A blank here would read as a formatting slip rather than
     # as the hole it is.
@@ -586,7 +595,7 @@ def erasure_workbook(record: Any) -> bytes:
     """An erasure record as ``.xlsx`` bytes."""
     book = Workbook()
     book.properties.creator = "qedro"
-    book.properties.title = f"Erasure of {record.dataset}"
+    book.properties.title = _title(record)
     book.properties.description = record.scope.OUT_OF_VIEW
 
     _descendants(book.active, record)
@@ -598,7 +607,7 @@ def erasure_workbook(record: Any) -> bytes:
 def _descendants(sheet: Any, record: Any) -> None:
     sheet.title = "Descendants"
 
-    sheet["A1"] = f"Erasure of {record.dataset}"
+    sheet["A1"] = _title(record)
     sheet["A1"].font = TITLE
     sheet["A2"] = f"Tombstone: {record.tombstone.describe()}"
     # The verdict goes where the file opens, as in every other workbook here.
@@ -927,7 +936,7 @@ def quality_workbook(record: QualityRecord) -> bytes:
     """
     book = Workbook()
     book.properties.creator = "qedro"
-    book.properties.title = "Data quality assertion history"
+    book.properties.title = _title(record)
     book.properties.description = record.scope.OUT_OF_VIEW
 
     _expectations(book.active, record)
@@ -940,7 +949,7 @@ def quality_workbook(record: QualityRecord) -> bytes:
 def _expectations(sheet: Any, record: QualityRecord) -> None:
     sheet.title = "Assertions"
 
-    sheet["A1"] = "Data quality assertion history"
+    sheet["A1"] = _title(record)
     sheet["A1"].font = TITLE
     sheet["A2"] = record.controller.name or "No controller is declared"
     sheet["A2"].font = STRONG
@@ -1088,7 +1097,7 @@ def provenance_workbook(record: ProvenanceRecord) -> bytes:
     """
     book = Workbook()
     book.properties.creator = "qedro"
-    book.properties.title = f"Provenance of {record.dataset}"
+    book.properties.title = _title(record)
     book.properties.description = record.scope.OUT_OF_VIEW
 
     _chain(book.active, record)
@@ -1100,7 +1109,7 @@ def provenance_workbook(record: ProvenanceRecord) -> bytes:
 def _chain(sheet: Any, record: ProvenanceRecord) -> None:
     sheet.title = "Chain"
 
-    sheet["A1"] = f"Provenance of {record.dataset}"
+    sheet["A1"] = _title(record)
     sheet["A1"].font = TITLE
     sheet["A2"] = record.controller.name or "No controller is declared"
     sheet["A2"].font = STRONG
@@ -1238,7 +1247,7 @@ def deployer_workbook(record: DeployerRecord) -> bytes:
     """
     book = Workbook()
     book.properties.creator = "qedro"
-    book.properties.title = "AI use cases, deployer view of the Art. 30 record"
+    book.properties.title = _title(record)
     book.properties.description = record.scope.OUT_OF_VIEW
 
     _use_cases(book.active, record)
@@ -1250,7 +1259,7 @@ def deployer_workbook(record: DeployerRecord) -> bytes:
 def _use_cases(sheet: Any, record: DeployerRecord) -> None:
     sheet.title = "AI use cases"
 
-    sheet["A1"] = "AI use cases, deployer view of the Art. 30 record"
+    sheet["A1"] = _title(record)
     sheet["A1"].font = TITLE
     sheet["A2"] = record.controller.name or "No controller is declared"
     sheet["A2"].font = STRONG

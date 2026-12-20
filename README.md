@@ -49,6 +49,13 @@ job pattern or AI use case into one ZIP, as they were signed, with a manifest of
 file's SHA-256 and each record's own verdict
 ([docs/review.md](docs/review.md#handing-an-auditor-the-records-for-one-scope)).
 
+A record's PDF and workbook open with its name in words, such as *Record of processing
+activities — ACME Finanz GmbH, 2026-07-06 to 2026-07-26*, and its JSON carries the same
+name as `record.title`, while `record.replaces` names the record that a regenerated
+version, such as `fraud.next.json`, would replace, so a reader such as a console can tell
+records apart without reading file names
+([docs/review.md](docs/review.md#whether-a-signed-record-still-describes-what-runs)).
+
 ## Try it
 
 ```console

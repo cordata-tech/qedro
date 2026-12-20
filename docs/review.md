@@ -460,7 +460,10 @@ version it is ([#99](https://github.com/cordata-tech/qedro/issues/99)), so a rea
 such as a console need not work either out from the file name. `record.title` names it
 in words, the same line its text output starts with followed by the days its evidence
 is from: *Record of processing activities — ACME Finanz GmbH, 2026-07-06 to
-2026-07-26*. `record.replaces` is the file a regenerated version would replace,
+2026-07-26*. The PDF and the workbook open with the same title and carry it as their
+document title, so a printed record or one in an auditor's file list can be matched
+with the JSON ([#101](https://github.com/cordata-tech/qedro/issues/101)).
+`record.replaces` is the file a regenerated version would replace,
 `fraud.json` in `fraud.next.json`, and `null` in the record itself; a record printed
 rather than written leaves it out, since only the file says which version it is. Both
 sit outside what a sign-off covers, so they reopen no approval, and the next version

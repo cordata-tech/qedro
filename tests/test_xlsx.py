@@ -130,7 +130,8 @@ class TestTheTable:
 
     def test_a_record_with_no_activities_is_still_a_readable_file(self):
         sheet = book([]).worksheets[0]
-        assert sheet["A1"].value == "Record of processing activities"
+        # No events, so no days to name: the title ends with the controller (#101).
+        assert sheet["A1"].value == "Record of processing activities — ACME GmbH"
         assert sheet.cell(row=HEADER_ROW + 1, column=1).value is None
 
 
@@ -165,7 +166,9 @@ class TestTheThingsOnlyASpreadsheetGetsWrong:
 
     def test_the_file_says_what_produced_it(self, evidenced):
         assert evidenced.properties.creator == "qedro"
-        assert evidenced.properties.title == "Record of processing activities"
+        assert (
+            evidenced.properties.title == "Record of processing activities — ACME GmbH, 2026-03-01"
+        )
 
     def test_the_tint_marks_the_cell_the_problem_is_in(self):
         # Not evidenced tints the source; not in the vocabulary tints the

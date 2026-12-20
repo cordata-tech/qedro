@@ -763,8 +763,10 @@ def _erasure_nodes(record: Any) -> list[_Node]:
 def erasure_document(record: Any) -> bytes:
     """An erasure record as PDF bytes."""
     from .render import _how_text, _reached_text
+    from .render import title as record_title
 
-    body: list[Flowable] = [_p(f"Erasure of {record.dataset}", TITLE), Spacer(1, 8)]
+    title = record_title(record)
+    body: list[Flowable] = [_p(title, TITLE), Spacer(1, 8)]
     body += _verdict(record, record.tombstone.earned())
     body += [Spacer(1, 8), _p(f"Tombstone: {record.tombstone.describe()}")]
 
@@ -825,7 +827,7 @@ def erasure_document(record: Any) -> bytes:
 
     body += _scope(record.scope)
     return _document(
-        f"Erasure of {record.dataset}",
+        title,
         body,
         footer=f"erasure of {record.dataset}",
         complete=record.complete,
@@ -892,7 +894,10 @@ def _provenance_nodes(record: Any) -> list[_Node]:
 
 def provenance_document(record: Any) -> bytes:
     """A provenance chain as PDF bytes."""
-    body: list[Flowable] = [_p(f"Provenance of {record.dataset}", TITLE), Spacer(1, 8)]
+    from .render import title as record_title
+
+    title = record_title(record)
+    body: list[Flowable] = [_p(title, TITLE), Spacer(1, 8)]
     body += _verdict(record, "every step ran under a signed commit")
 
     if record.steps:
@@ -952,7 +957,7 @@ def provenance_document(record: Any) -> bytes:
 
     body += _scope(record.scope, title="Scope of this chain")
     return _document(
-        f"Provenance of {record.dataset}",
+        title,
         body,
         footer=f"provenance of {record.dataset}",
         complete=record.complete,
@@ -1289,8 +1294,11 @@ def _field_checks(record: Any) -> list[Flowable]:
 
 def ropa_document(record: Any) -> bytes:
     """An Art. 30 record of processing activities as PDF bytes."""
+    from .render import title as record_title
+
     controller = record.controller
-    body: list[Flowable] = [_p("Record of processing activities", TITLE), Spacer(1, 4)]
+    title = record_title(record)
+    body: list[Flowable] = [_p(title, TITLE), Spacer(1, 4)]
     # Art. 30(1)(a). A missing controller is said, not left blank: a blank reads
     # as a layout slip rather than as the hole it is.
     who = [("Controller", controller.name or "No controller is declared")]
@@ -1361,7 +1369,7 @@ def ropa_document(record: Any) -> bytes:
     body += _scope(scope, extra=extra)
     name = controller.name or "no controller declared"
     return _document(
-        f"Record of processing activities — {name}",
+        title,
         body,
         footer=f"record of processing activities, {name}",
         complete=record.complete,
