@@ -16,6 +16,14 @@ before `1.0`.
   version without reading file names. Both sit outside what a sign-off covers, so no
   approval reopens; the JSON gains the `record` block beside `qedro`, and nothing else
   in it moves.
+- A workbook is now the same bytes whenever it is written from the same input (#100),
+  as every other format already was. openpyxl stamped the time of writing into each
+  ZIP entry and into the `created` and `modified` document properties, so the same
+  record rendered a few seconds apart gave two different `.xlsx` files, and `qedro
+  pack` hashed those differing bytes into its manifest. Every entry now carries the
+  fixed date a pack's entries carry, 1980-01-01, and the document properties leave out
+  both dates rather than state one; creator, title and description stay. The cells
+  are unchanged, so a workbook reads exactly as before.
 
 ## 0.54.0 — 2026-12-19
 

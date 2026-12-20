@@ -30,15 +30,11 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from . import __version__, signoff, snapshot, words
+from . import ZIP_EPOCH, __version__, signoff, snapshot, words
 from .errors import UsageError
 
 #: Formats a projection renders beside its JSON, under the same name.
 RENDERED = (".pdf", ".xlsx", ".md", ".txt")
-
-#: Every entry's time in the archive. A ZIP stores one per file, and the clock's
-#: would make two packs of the same files differ byte for byte.
-EPOCH = (1980, 1, 1, 0, 0, 0)
 
 CAVEAT = (
     "This pack has no mark of its own. Each record in it keeps its own verdict and "
@@ -395,7 +391,7 @@ def archive(pack: Pack, root: Path, summary: tuple[str, bytes]) -> tuple[Pack, b
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as out:
         for name in sorted(contents):
-            info = zipfile.ZipInfo(name, date_time=EPOCH)
+            info = zipfile.ZipInfo(name, date_time=ZIP_EPOCH)
             info.external_attr = 0o644 << 16
             info.create_system = 3
             out.writestr(info, contents[name])

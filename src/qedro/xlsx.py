@@ -25,8 +25,9 @@ from __future__ import annotations
 from datetime import datetime
 from io import BytesIO
 from typing import Any
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from . import TOMBSTONE, words
+from . import TOMBSTONE, ZIP_EPOCH, words
 from .deployer import SIX_MONTHS, DeployerRecord
 from .errors import QedroError
 from .provenance import Record as ProvenanceRecord
@@ -37,6 +38,8 @@ try:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
+    from openpyxl.xml.constants import DCTERMS_NS
+    from openpyxl.xml.functions import tostring
 except ModuleNotFoundError as exc:
     # A declared dependency, so this means a broken install rather than a
     # choice — but a sentence still beats a traceback.
@@ -107,6 +110,39 @@ ASSERTED_FILL = PatternFill(fill_type="solid", start_color="FFFDF0D5", end_color
 TOP = Alignment(vertical="top")
 WRAP = Alignment(vertical="top", wrap_text=True)
 
+#: Where a workbook keeps its document properties, as openpyxl writes them.
+CORE = "docProps/core.xml"
+
+
+def _saved(book: Any) -> bytes:
+    """*book* as ``.xlsx`` bytes, the same whenever it is written (#100).
+
+    openpyxl stamps the time of writing into each ZIP entry and into the `created`
+    and `modified` properties, and sets `modified` while it saves, so nothing set
+    beforehand survives. The archive is written again instead: every entry at
+    `ZIP_EPOCH` and in the order openpyxl wrote it, and the document properties
+    without either date. The workbook has no date to state that would be true of
+    every file written from the same record.
+    """
+    buffer = BytesIO()
+    book.save(buffer)
+    properties = book.properties.to_tree()
+    for name in ("created", "modified"):
+        for element in properties.findall(f"{{{DCTERMS_NS}}}{name}"):
+            properties.remove(element)
+    core = tostring(properties)
+    out = BytesIO()
+    with ZipFile(buffer) as written, ZipFile(out, "w", ZIP_DEFLATED) as fixed:
+        for entry in written.infolist():
+            info = ZipInfo(entry.filename, date_time=ZIP_EPOCH)
+            info.compress_type = ZIP_DEFLATED
+            info.external_attr = entry.external_attr
+            # The system that wrote it, which ZipInfo otherwise takes from the
+            # machine: a workbook written on Windows would differ by that byte.
+            info.create_system = 3
+            fixed.writestr(info, core if entry.filename == CORE else written.read(entry))
+    return out.getvalue()
+
 
 def workbook(record: Record) -> bytes:
     """The record as ``.xlsx`` bytes, ready to be written or handed on."""
@@ -126,9 +162,7 @@ def workbook(record: Record) -> bytes:
     _requirements(book.create_sheet("Requirements"), record)
     _scope(book.create_sheet("Scope"), record)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 #: One row per check per activity (#51), so a reviewer can filter on the result.
@@ -558,9 +592,7 @@ def erasure_workbook(record: Any) -> bytes:
     _descendants(book.active, record)
     _erasure_scope(book.create_sheet("Scope"), record)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 def _descendants(sheet: Any, record: Any) -> None:
@@ -714,9 +746,7 @@ def comparison_workbook(comparison: Any) -> bytes:
     _findings(book.active, comparison)
     _comparison_scope(book.create_sheet("Scope"), comparison)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 def _findings(sheet: Any, comparison: Any) -> None:
@@ -904,9 +934,7 @@ def quality_workbook(record: QualityRecord) -> bytes:
     _unchecked(book.create_sheet("Not checked"), record)
     _quality_scope(book.create_sheet("Scope"), record)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 def _expectations(sheet: Any, record: QualityRecord) -> None:
@@ -1066,9 +1094,7 @@ def provenance_workbook(record: ProvenanceRecord) -> bytes:
     _chain(book.active, record)
     _provenance_scope(book.create_sheet("Scope"), record)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 def _chain(sheet: Any, record: ProvenanceRecord) -> None:
@@ -1218,9 +1244,7 @@ def deployer_workbook(record: DeployerRecord) -> bytes:
     _use_cases(book.active, record)
     _deployer_scope(book.create_sheet("Scope"), record)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 def _use_cases(sheet: Any, record: DeployerRecord) -> None:
@@ -1433,9 +1457,7 @@ def events_workbook(
             cell.alignment = WRAP if index in (4, 5) else TOP
     _filters(sheet, EVENT_COLUMNS, len(events))
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
 
 
 def _events_heading(
@@ -1534,6 +1556,4 @@ def changes_workbook(listing: Any) -> bytes:
 
     _comparison_scope(book.create_sheet("Scope"), comparison)
 
-    buffer = BytesIO()
-    book.save(buffer)
-    return buffer.getvalue()
+    return _saved(book)
