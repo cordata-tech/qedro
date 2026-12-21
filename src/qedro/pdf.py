@@ -196,10 +196,11 @@ class _Wordmark(Flowable):
         _draw_wordmark(self.canv, 0, 0, self.SIZE, self.complete)
 
 
-def _verdict(record: Any, earned: str) -> list[Flowable]:
+def _verdict(record: Any, earned: str, *, withheld: str = "record") -> list[Flowable]:
     """The mark and the sentence it ends, or the reasons it is withheld.
 
     First on the page, as the workbook puts it in the cell the file opens on.
+    *withheld* names what does not claim to be a proof, as the text says it.
     """
     if record.complete:
         sentence = f"{earned[0].upper()}{earned[1:]}."
@@ -224,7 +225,7 @@ def _verdict(record: Any, earned: str) -> list[Flowable]:
             )
         )
         return [row, *_signoff(record)]
-    out: list[Flowable] = [_p("This record does not claim to be a proof:", VERDICT)]
+    out: list[Flowable] = [_p(f"This {withheld} does not claim to be a proof:", VERDICT)]
     out += [_item(words.plain(reason)) for reason in record.completeness.reasons]
     return out + _signoff(record)
 
@@ -960,6 +961,118 @@ def provenance_document(record: Any) -> bytes:
         title,
         body,
         footer=f"provenance of {record.dataset}",
+        complete=record.complete,
+    )
+
+
+# --- the assertion history -----------------------------------------------------
+
+#: Expectation, result, runs, failures, and when it last failed.
+EXPECTATION_WIDTHS = (78 * mm, 16 * mm, 14 * mm, 14 * mm, WIDTH - 122 * mm)
+
+
+def _expectation_table(dataset: Any) -> Table:
+    """One row per expectation on *dataset*, its result in words, a failed one tinted."""
+    from .render import _when
+
+    rows: list[list[Any]] = [
+        [_p(h, CELL) for h in ("Expectation", "Result", "Runs", "Failed", "Last failure")]
+    ]
+    failed: list[int] = []
+    for e in dataset.expectations:
+        rows.append(
+            [
+                _p(e.describe, CELL),
+                _p("held" if e.holds else "FAILED", CELL),
+                _p(str(e.runs), CELL),
+                _p(str(e.failures), CELL),
+                _p(_when(e.last_failure) or "—", CELL),
+            ]
+        )
+        if not e.holds:
+            failed.append(len(rows) - 1)
+    table = Table(rows, colWidths=list(EXPECTATION_WIDTHS), repeatRows=1, renderCB=TableTags())
+    style = [
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.25, RULE),
+    ]
+    style += [("BACKGROUND", (0, i), (-1, i), UNREACHED) for i in failed]
+    table.setStyle(TableStyle(style))
+    return table
+
+
+def quality_document(record: Any) -> bytes:
+    """The assertion history as PDF bytes (#56).
+
+    The checks by dataset, then every dataset nothing checked, named one by one: a
+    dataset with no assertions and one with no failures read alike in a summary,
+    and they are opposites, so the second half is not left to a count.
+    """
+    from .render import EARNED_QUALITY, _when
+    from .render import title as record_title
+
+    title = record_title(record)
+    scope = record.scope
+    body: list[Flowable] = [
+        _p(title, TITLE),
+        Spacer(1, 4),
+        _p(
+            f"{words.count(scope.checked, 'dataset')} checked, "
+            f"{scope.unchecked} with no assertions at all"
+        ),
+        Spacer(1, 10),
+    ]
+    body += _verdict(record, EARNED_QUALITY, withheld="history")
+
+    if not record.datasets:
+        body += [Spacer(1, 6), _p("No dataset carried assertions in the window.")]
+    for dataset in record.datasets:
+        heading = dataset.key + (f" ({dataset.domain})" if dataset.domain else "")
+        held = len(dataset.expectations) - len(dataset.failing())
+        said = (
+            f"Asserted by {', '.join(dataset.asserted_by)}; "
+            f"{words.count(dataset.runs, 'run')} in the window, the last {_when(dataset.last_seen)}; "
+            f"{words.count(len(dataset.expectations), 'expectation')}, "
+            f"{held} held, {len(dataset.failing())} failed."
+        )
+        body.append(
+            KeepTogether(
+                [_p(heading, HEADING), _p(said, SMALL), Spacer(1, 2), _expectation_table(dataset)]
+            )
+        )
+    if record.failing:
+        body += [
+            Spacer(1, 4),
+            _p(
+                "Tinted rows failed at least once in the window. Each also says FAILED in "
+                "words; the tint adds nothing the text does not.",
+                SMALL,
+            ),
+        ]
+
+    if record.unchecked:
+        body += [
+            _p(f"Not checked — {words.count(len(record.unchecked), 'dataset')}", HEADING),
+            _p(
+                "These appeared in lineage in the window and nothing asserted anything about "
+                "them. Not checked is not the same as passed."
+            ),
+            Spacer(1, 4),
+        ]
+        # Every one of them, as on the workbook's sheet: this is the list somebody
+        # works through, and a truncated work list reads as a finished one.
+        body += [_item(key, CELL) for key in record.unchecked]
+
+    extra = [("Domains", scope.domains_source())] if scope.domains_source() else []
+    if scope.domains_silent:
+        extra.append(("Declared but silent", ", ".join(scope.domains_silent)))
+    body += _scope(scope, title="Scope of this history", extra=extra)
+    name = record.controller.name or "no controller declared"
+    return _document(
+        title,
+        body,
+        footer=f"data quality assertion history, {name}",
         complete=record.complete,
     )
 

@@ -970,6 +970,50 @@ class TestTheArt30Pdf:
         assert "No controller is declared" in as_text(render.pdf(ropa_record(cfg="")))
 
 
+def quality_failing(cfg="controller: ACME GmbH\n"):
+    """Every dataset in view checked, so the history earns the mark, and one of its
+    expectations failed: the mark says the account is complete, not that the data
+    is good."""
+    failed = check("expect_column_values_to_be_unique", success=False)
+    return quality.build([quality_event(assertions=[check(), failed])], config=config.parse(cfg))
+
+
+class TestTheQualityPdf:
+    """#56: the assertion history as a document somebody files beside the record."""
+
+    def test_the_same_record_gives_the_same_bytes(self):
+        assert render.pdf(quality_record()) == render.pdf(quality_record())
+
+    def test_a_withheld_history_gives_its_reasons_before_the_assertions(self):
+        text = as_text(render.pdf(quality_record()))
+        assert text.index("This history does not claim to be a proof") < text.index("wh/scores")
+        assert "carry no assertions at all" in text
+
+    def test_an_earned_history_states_the_sentence_the_mark_finishes(self):
+        text = as_text(render.pdf(quality_failing()))
+        assert "This history accounts for every dataset in view." in text
+
+    def test_a_failed_expectation_says_so_in_words_and_only_then_is_a_tint_explained(self):
+        failing = as_text(render.pdf(quality_failing()))
+        # In its own row, not only in the note under the table, which names the word.
+        assert "expect_column_values_to_be_unique on tx_id FAILED" in failing
+        assert "expect_column_values_to_not_be_null on tx_id held" in failing
+        assert "Tinted rows" in failing
+        assert "Tinted rows" not in as_text(render.pdf(quality_record()))
+
+    def test_every_dataset_with_no_assertions_is_named_not_only_counted(self):
+        # The list somebody works through, as the workbook's sheet is: a truncated
+        # work list reads as a finished one.
+        unchecked = [quality_event(reads=f"wh/unchecked_{i:02}", run=f"u{i}") for i in range(30)]
+        history = quality.build(
+            [quality_event(assertions=[check()]), *unchecked],
+            config=config.parse("controller: ACME GmbH\n"),
+        )
+        text = as_text(render.pdf(history))
+        assert "Not checked is not the same as passed." in text
+        assert all(f"wh/unchecked_{i:02}" in text for i in range(30))
+
+
 class TestTheWordmark:
     """QEDR and its square head every PDF, the square filled only when earned."""
 
@@ -1030,7 +1074,7 @@ class TestALongKeyIsKeptWhole:
 class TestPdfIsRefusedWhereItDoesNotExistYet:
     """A projection without a PDF renderer says so in a sentence (#37)."""
 
-    @pytest.mark.parametrize("projection", ["quality", "deployer"])
+    @pytest.mark.parametrize("projection", ["deployer"])
     def test_with_the_projection_named_and_the_workbook_offered(self, projection):
         from qedro.errors import UsageError
 

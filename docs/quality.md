@@ -40,3 +40,10 @@ a dataset left out by a wrong guess would otherwise look like one that does not 
 
 A filter that leaves some datasets out does not withhold the mark. One that leaves out
 every dataset says so, instead of reporting that nothing was found.
+
+`--out quality.pdf` writes the history as a PDF to file beside the Art. 30 record: the
+verdict first, then each checked dataset with a table of its expectations, each result
+in words and a failed one tinted, then every dataset with no assertions, named one by
+one rather than cut short as the terminal's list is, and the scope statement. Like
+every PDF qedro writes, it is tagged for a screen reader and is the same bytes from the
+same events.

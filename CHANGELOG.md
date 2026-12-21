@@ -8,6 +8,12 @@ before `1.0`.
 
 ## Unreleased
 
+- The assertion history is written as a PDF too, with `qedro quality … --out
+  quality.pdf`, where it was refused (#56). The verdict comes first, then each checked
+  dataset with a table of its expectations, each result in words and a failed one
+  tinted, then every dataset with no assertions named one by one, and the scope
+  statement. It passes veraPDF's PDF/UA-1 checks like the other PDFs, and is the same
+  bytes from the same events. The deployer view is now the only document with no PDF.
 - The PDF and the workbook open with the record's name in words, the `record.title` its
   JSON carries, and file under it as their document title (#101). The Art. 30
   record, its deployer view and the assertion history used to open with the kind of

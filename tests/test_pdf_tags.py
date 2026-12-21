@@ -31,6 +31,8 @@ from .test_render import (
     erasure_record,
     provenance_record,
     provenance_signed,
+    quality_failing,
+    quality_record,
     ropa_record,
 )
 
@@ -145,6 +147,8 @@ SAMPLES = {
     "erasure": lambda _: render.pdf(erasure_record()),
     "erasure earned": lambda _: render.pdf(erasure_earned()),
     "erasure over several pages": lambda _: render.pdf(long_erasure()),
+    "quality": lambda _: render.pdf(quality_record()),
+    "quality earned with a failed expectation": lambda _: render.pdf(quality_failing()),
     "demo ropa with its field review": reviewed,
     "evidence pack": pack,
 }

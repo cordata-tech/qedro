@@ -10,9 +10,8 @@ emit, and saying plainly where that evidence ends.**
 
 Point qedro at your OpenLineage events. It writes your Art. 30 record of processing
 activities, a record of how far an erasure reached, the provenance of a published
-figure, and the history of every data check, each as Markdown, JSON and a workbook,
-and all but the history of data checks as PDF, tagged so that a screen reader reads its
-headings, lists and tables as such.
+figure, and the history of every data check, each as Markdown, JSON, a workbook and a
+PDF, tagged so that a screen reader reads its headings, lists and tables as such.
 
 To see those records without installing anything, open
 [cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/): the console, the read-only
@@ -79,7 +78,7 @@ place qedro reads from. The console demo linked above shows one day of the lab's
 
 ## How it works
 
-![Four ways into qedro. Pipelines that emit lineage, such as dbt, Airflow, Spark and Flink, send OpenLineage events; your own jobs, wrapped by art30-emit with their code unchanged, send them too; and for other systems, an adapter turns their logs or metadata into events. The events land in a directory, S3, GCS, Azure, Marquez or a Kafka topic, where qedro reads them and never writes. Processing with no pipeline, such as SaaS tools or manual steps, is declared in a file that qedro reads and marks as declared. qedro writes the documents: the Art. 30 record, the erasure record, provenance and data checks, as Markdown, JSON and a workbook, and all but the data checks as PDF, each ending with the mark only where every part stands on evidence.](https://raw.githubusercontent.com/cordata-tech/qedro/main/docs/images/ways-in-2.png)
+![Four ways into qedro. Pipelines that emit lineage, such as dbt, Airflow, Spark and Flink, send OpenLineage events; your own jobs, wrapped by art30-emit with their code unchanged, send them too; and for other systems, an adapter turns their logs or metadata into events. The events land in a directory, S3, GCS, Azure, Marquez or a Kafka topic, where qedro reads them and never writes. Processing with no pipeline, such as SaaS tools or manual steps, is declared in a file that qedro reads and marks as declared. qedro writes the documents: the Art. 30 record, the erasure record, provenance and data checks, as Markdown, JSON, a workbook and PDF, each ending with the mark only where every part stands on evidence.](https://raw.githubusercontent.com/cordata-tech/qedro/main/docs/images/ways-in-3.png)
 
 You do not need OpenLineage in place already. qedro reads
 [OpenLineage](https://openlineage.io) events, the open standard for what a pipeline
@@ -171,10 +170,10 @@ when the place they go today cannot give them back, and what the first hour prod
 | [docs/evidence/](docs/evidence/) | captured runs that published writing quotes |
 | [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) | changes, contributing, and what the tool can reach |
 
-Early development: every document is written as text, Markdown, JSON and a workbook,
-and all but the assertion history as PDF, and the tests run against lineage captured
-from real dbt, Airflow, Spark, Flink and `art30-emit` runs. `0.x` interfaces may still
-move, and the changelog says which.
+Early development: every document is written as text, Markdown, JSON, a workbook and a
+PDF, though the deployer view of the Art. 30 record has no PDF yet (#56), and the tests
+run against lineage captured from real dbt, Airflow, Spark, Flink and `art30-emit`
+runs. `0.x` interfaces may still move, and the changelog says which.
 
 ## Licence
 

@@ -2107,8 +2107,9 @@ def pdf(record: object) -> bytes:
     """
     projection = type(record).__module__.rsplit(".", 1)[-1]
     raise UsageError(
-        f"PDF output is available for the Art. 30 record, erasure and provenance so far, not yet for {projection} "
-        "— see cordata-tech/qedro#37; --out record.xlsx gives the workbook meanwhile"
+        "PDF output is available for the Art. 30 record, erasure, provenance and the assertion "
+        f"history so far, not yet for {projection} "
+        "— see cordata-tech/qedro#56; --out record.xlsx gives the workbook meanwhile"
     )
 
 
@@ -2135,6 +2136,11 @@ def _(record: erasure_module.Record) -> bytes:
 @pdf.register
 def _(record: provenance_module.Record) -> bytes:
     return _pdf_module().provenance_document(record)
+
+
+@pdf.register
+def _(record: quality_module.Record) -> bytes:
+    return _pdf_module().quality_document(record)
 
 
 def supports(fmt: str, kind: type) -> bool:
