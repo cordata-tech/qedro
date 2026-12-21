@@ -171,9 +171,8 @@ when the place they go today cannot give them back, and what the first hour prod
 | [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) | changes, contributing, and what the tool can reach |
 
 Early development: every document is written as text, Markdown, JSON, a workbook and a
-PDF, though the deployer view of the Art. 30 record has no PDF yet (#56), and the tests
-run against lineage captured from real dbt, Airflow, Spark, Flink and `art30-emit`
-runs. `0.x` interfaces may still move, and the changelog says which.
+PDF, and the tests run against lineage captured from real dbt, Airflow, Spark, Flink
+and `art30-emit` runs. `0.x` interfaces may still move, and the changelog says which.
 
 ## Licence
 

@@ -311,13 +311,22 @@ class TestRopa:
         assert main(["ropa", str(events), "--config", str(config), "--out", str(out)]) == 0
         assert out.read_bytes().startswith(b"%PDF")
 
-    def test_the_deployer_view_refuses_a_pdf_in_a_sentence_until_it_exists(self, tmp_path, capsys):
+    def test_the_deployer_view_is_written_as_a_pdf(self, tmp_path):
+        # #56: it was refused until the view had a PDF of its own.
         events, config = _estate(tmp_path, facet=True)
-        out = tmp_path / "record.pdf"
+        out = tmp_path / "view.pdf"
         argv = ["ropa", str(events), "--config", str(config), "--view", "deployer"]
-        assert main([*argv, "--out", str(out)]) == 2
+        assert main([*argv, "--out", str(out)]) == 0
+        assert out.read_bytes().startswith(b"%PDF")
+
+    def test_a_comparison_refuses_a_pdf_in_a_sentence(self, tmp_path, capsys):
+        events, config = _estate(tmp_path, facet=True)
+        record = tmp_path / "record.json"
+        assert main(["ropa", str(events), "--config", str(config), "--out", str(record)]) == 0
+        out = tmp_path / "diff.pdf"
+        assert main(["diff", str(record), str(record), "--out", str(out)]) == 2
         err = capsys.readouterr().err
-        assert "not yet for deployer" in err and "--out record.xlsx" in err
+        assert "not for a comparison" in err and ".xlsx" in err
         assert not out.exists()
 
 

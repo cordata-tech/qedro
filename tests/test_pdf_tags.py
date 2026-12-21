@@ -27,6 +27,8 @@ from qedro.__main__ import main
 from .test_erasure import ERASED, at
 from .test_erasure import event as erasure_event
 from .test_render import (
+    deployer_earned,
+    deployer_record,
     erasure_earned,
     erasure_record,
     provenance_record,
@@ -147,6 +149,8 @@ SAMPLES = {
     "erasure": lambda _: render.pdf(erasure_record()),
     "erasure earned": lambda _: render.pdf(erasure_earned()),
     "erasure over several pages": lambda _: render.pdf(long_erasure()),
+    "deployer view": lambda _: render.pdf(deployer_record()),
+    "deployer view earned": lambda _: render.pdf(deployer_earned()),
     "quality": lambda _: render.pdf(quality_record()),
     "quality earned with a failed expectation": lambda _: render.pdf(quality_failing()),
     "demo ropa with its field review": reviewed,

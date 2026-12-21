@@ -2099,17 +2099,16 @@ def _(record: deployer_module.DeployerRecord) -> bytes:
 
 @singledispatch
 def pdf(record: object) -> bytes:
-    """The PDF, as bytes, for the projections that have one so far (#37).
+    """The PDF, as bytes, for every record (#37, #56).
 
     reportlab is imported inside each implementation, as openpyxl is for the
     workbook, and is an optional extra; a missing one is a sentence naming the
-    command, and so is a projection whose PDF has not been built yet.
+    command. What reaches this default is a comparison of two records, which is
+    read beside the records it compares rather than filed, so it has none.
     """
-    projection = type(record).__module__.rsplit(".", 1)[-1]
     raise UsageError(
-        "PDF output is available for the Art. 30 record, erasure, provenance and the assertion "
-        f"history so far, not yet for {projection} "
-        "— see cordata-tech/qedro#56; --out record.xlsx gives the workbook meanwhile"
+        "PDF output is available for every record, not for a comparison of two "
+        "— --out changes.xlsx gives the workbook, and .md or .json the text"
     )
 
 
@@ -2141,6 +2140,11 @@ def _(record: provenance_module.Record) -> bytes:
 @pdf.register
 def _(record: quality_module.Record) -> bytes:
     return _pdf_module().quality_document(record)
+
+
+@pdf.register
+def _(record: deployer_module.DeployerRecord) -> bytes:
+    return _pdf_module().deployer_document(record)
 
 
 def supports(fmt: str, kind: type) -> bool:

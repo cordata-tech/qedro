@@ -385,16 +385,20 @@ below the data is a caveat nobody reads — the same failure this tool exists to
 prevent, reproduced in its own output. Where a value came from is a column of
 words; the tint on a cell is reinforcement and never carries the meaning alone.
 
-**PDF is the version somebody files, prints and signs**, so far for the Art. 30
-record, the erasure record and the provenance chain: `qedro ropa … --out record.pdf`,
-after `pipx install 'qedro[pdf]'`. The verdict comes first. The Art. 30 record then
-lists its activities, and gives each one a table of the Art. 30(1) items with where
-every value came from. The erasure record and the provenance chain draw a tree with
-each box's state written in it — everything descended from the erased dataset, or
-every step back from the published one with its commit and whether that commit was
-signed — and a table of the same rows. Each ends with the scope statement, and the
-same events give the same bytes. The deployer view and the quality history refuse
-`--out *.pdf` with a sentence until their PDFs exist (#37).
+**PDF is the version somebody files, prints and signs**, for every record:
+`qedro ropa … --out record.pdf`, after `pipx install 'qedro[pdf]'`. The verdict comes
+first. The Art. 30 record then lists its activities, and gives each one a table of the
+Art. 30(1) items with where every value came from; the deployer view gives each AI use
+case a table of its model versions, latest run, inputs and span of run records, under
+the AI Act's dates and with the Art. 26 context in words beside each value. The erasure
+record and the provenance chain draw a tree with each box's state written in it —
+everything descended from the erased dataset, or every step back from the published
+one with its commit and whether that commit was signed — and a table of the same rows.
+The assertion history gives each checked dataset a table of its expectations, then
+names every dataset nothing checked. Each ends with the scope statement, and the same
+events give the same bytes. `qedro diff` refuses `--out *.pdf` with a sentence naming
+its other formats, since a comparison is read beside the records it compares rather
+than filed (#37, #56).
 
 ## Configuration
 

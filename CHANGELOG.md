@@ -13,7 +13,16 @@ before `1.0`.
   dataset with a table of its expectations, each result in words and a failed one
   tinted, then every dataset with no assertions named one by one, and the scope
   statement. It passes veraPDF's PDF/UA-1 checks like the other PDFs, and is the same
-  bytes from the same events. The deployer view is now the only document with no PDF.
+  bytes from the same events.
+- The deployer view is written as a PDF too, with `qedro ropa … --view deployer --out
+  view.pdf`, so every record now has one (#56). The AI Act's dates and what the view
+  does not decide come first, then the verdict, then a table per use case with its
+  model versions one per line, its latest run and inputs, and its span of run records,
+  each Art. 26 reference printed beside the value as context rather than in the label;
+  a declared use case says *declared, no lineage*. `qedro diff` still refuses
+  `--out *.pdf`, now with a sentence that offers its other formats instead of promising
+  a PDF later, since a comparison is read beside the records it compares rather than
+  filed.
 - The PDF and the workbook open with the record's name in words, the `record.title` its
   JSON carries, and file under it as their document title (#101). The Art. 30
   record, its deployer view and the assertion history used to open with the kind of

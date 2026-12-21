@@ -364,8 +364,8 @@ class TestFormatInference:
         assert render.infer("ropa.docx") == "text"
 
     def test_a_pdf_suffix_means_pdf(self):
-        # #37. A projection without a PDF yet refuses in a sentence; see
-        # TestPdfIsRefusedWhereItDoesNotExistYet.
+        # #37. A document with no PDF, such as a comparison, refuses in a sentence;
+        # see TestPdfIsRefusedForWhatIsNotARecord.
         assert render.infer("erasure.pdf") == "pdf"
 
     def test_no_output_file_at_all(self):
@@ -1014,6 +1014,50 @@ class TestTheQualityPdf:
         assert all(f"wh/unchecked_{i:02}" in text for i in range(30))
 
 
+def deployer_earned(cfg="controller: ACME GmbH\n"):
+    """One use case whose purpose and legal basis were emitted, so the view earns the mark."""
+    events = [deployer_event(model="2026-06-fraud-v3", facet=EVIDENCED)]
+    record = build(events, config=config.parse(cfg), vocabulary=WORDS)
+    return deployer.build(record, events)
+
+
+class TestTheDeployerPdf:
+    """#56: the deployer view as a document beside the Art. 30 record it is a view of."""
+
+    def test_the_same_record_gives_the_same_bytes(self):
+        assert render.pdf(deployer_record()) == render.pdf(deployer_record())
+
+    def test_a_withheld_view_gives_its_reasons_before_the_use_cases(self):
+        text = as_text(render.pdf(deployer_record()))
+        assert text.index("This view does not claim to be a proof") < text.index(
+            "acme.fraud/scored"
+        )
+
+    def test_an_earned_view_states_the_sentence_the_mark_finishes(self):
+        text = as_text(render.pdf(deployer_earned()))
+        assert "Every AI use case in view stands on emitted evidence." in text
+
+    def test_it_says_when_art_26_applies_and_that_it_decides_nothing(self):
+        text = as_text(render.pdf(deployer_record()))
+        assert deployer.APPLIES_FROM in text
+        assert deployer.NOT_DECIDED in text
+
+    def test_each_use_case_gives_its_model_and_its_latest_inputs_as_context_only(self):
+        text = as_text(render.pdf(deployer_earned()))
+        # The model's own line, with its runs and dates: the version alone also
+        # appears in the latest run's row, so would pass without it.
+        assert "2026-06-fraud-v3: 1 run, 2026-03-01 to 2026-03-01" in text
+        assert "raw.transactions" in text
+        # What a list of inputs and a span of records are for, and what they are not.
+        assert "not a check of relevance or representativeness" in text
+        assert "not a retention policy or a compliance finding" in text
+
+    def test_a_declared_use_says_it_has_no_lineage(self):
+        text = as_text(render.pdf(deployer_record()))
+        assert "support-reply-drafts (crm) — declared, no lineage" in text
+        assert "vendor assistant" in text and "pasted into the vendor UI" in text
+
+
 class TestTheWordmark:
     """QEDR and its square head every PDF, the square filled only when earned."""
 
@@ -1071,16 +1115,22 @@ class TestALongKeyIsKeptWhole:
         assert _key(f"cordata://fraud/{name}", 60 * mm).text.endswith(f"<br/>{name}")
 
 
-class TestPdfIsRefusedWhereItDoesNotExistYet:
-    """A projection without a PDF renderer says so in a sentence (#37)."""
+class TestPdfIsRefusedForWhatIsNotARecord:
+    """Every record has a PDF since #56; a comparison has none, and says so in a
+    sentence that offers the formats it does have rather than promising one."""
 
-    @pytest.mark.parametrize("projection", ["deployer"])
-    def test_with_the_projection_named_and_the_workbook_offered(self, projection):
+    def test_a_comparison_is_named_and_its_other_formats_offered(self):
         from qedro.errors import UsageError
 
-        with pytest.raises(UsageError, match="not yet for") as caught:
-            render.pdf(PROJECTIONS[projection]())
-        assert "--out record.xlsx" in str(caught.value)
+        with pytest.raises(UsageError) as caught:
+            render.pdf(compared(document([activity()]), document([activity()])))
+        said = str(caught.value)
+        assert "not for a comparison" in said and ".xlsx" in said
+        assert "not yet" not in said and "meanwhile" not in said
+
+    @pytest.mark.parametrize("projection", sorted(PROJECTIONS))
+    def test_every_record_has_one(self, projection):
+        assert render.pdf(PROJECTIONS[projection]()).startswith(b"%PDF")
 
     def test_without_the_extra_the_command_is_named(self, monkeypatch):
         # `qedro.pdf` imports reportlab at module scope, so a missing extra is an

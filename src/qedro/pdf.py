@@ -1102,6 +1102,13 @@ class _Row:
     #: Where the value came from, in qedro's sentences (#48), printed as
     #: numbered footnotes under the table. One per value for classification.
     why: tuple[str, ...] = ()
+    #: A sentence printed small under the value, saying what the value is for and
+    #: what it is not, where a label would claim more (the deployer view's
+    #: Art. 26 context).
+    aside: str = ""
+    #: Values that are not dataset keys, one per line (the deployer view's model
+    #: versions, each with its runs and dates).
+    lines: tuple[str, ...] = ()
 
 
 #: The classification rows, in Art. 30(1) order: the tag key, its label here,
@@ -1290,6 +1297,9 @@ def _activity_table(rows: Sequence[_Row]) -> list[Flowable]:
             label.append(_p(f"Art. 30(1)({r.item})", SMALL))
         value: list[Flowable] = [_p(r.value, CELL)] if r.value else []
         value += [_key(k, VALUE_W) for k in r.keys]
+        value += [_p(line, CELL) for line in r.lines]
+        if r.aside:
+            value.append(_p(r.aside, SMALL))
         marks = []
         for why in r.why:
             notes.append(why)
@@ -1485,6 +1495,137 @@ def ropa_document(record: Any) -> bytes:
         title,
         body,
         footer=f"record of processing activities, {name}",
+        complete=record.complete,
+    )
+
+
+# --- the deployer view ---------------------------------------------------------
+
+
+def _use_case_rows(use_case: Any) -> list[_Row]:
+    """One AI use case that emits lineage, in the text output's order."""
+    from .render import _INPUTS_CONTEXT, _RECORDS_CONTEXT, _retention_text, _when
+
+    a = use_case.activity
+    versions = []
+    for m in use_case.models:
+        first = m.first_seen.date() if m.first_seen else "?"
+        last = m.last_seen.date() if m.last_seen else "?"
+        versions.append(f"{m.version}: {words.count(m.runs, 'run')}, {first} to {last}")
+    if use_case.runs_without_model:
+        versions.append(f"none reported: {words.count(use_case.runs_without_model, 'run')}")
+    reported = ", ".join(sorted({m.reported_by for m in use_case.models}))
+    latest = use_case.latest
+    return [
+        _sourced_row("Purpose", a.purpose),
+        _sourced_row("Legal basis", a.legal_basis),
+        _Row("Model version", "", f"lineage, the {reported} run facet", lines=tuple(versions)),
+        _Row(
+            "Latest run",
+            f"{_when(latest.when)}, model {latest.model_version or 'none reported'}",
+            "lineage",
+            keys=(latest.run_id,),
+        ),
+        _Row(
+            "Inputs read, latest run",
+            "" if latest.inputs else "none reported",
+            "lineage",
+            keys=latest.inputs,
+            aside=_INPUTS_CONTEXT,
+        ),
+        _Row(
+            "Run records",
+            _retention_text(use_case),
+            "lineage",
+            aside=_RECORDS_CONTEXT,
+        ),
+    ]
+
+
+def _declared_use_rows(entry: Any) -> list[_Row]:
+    """A use declared with no lineage: every row the events would have filled
+    says so, and the model and inputs say they are somebody's word."""
+    from .render import _INPUTS_CONTEXT, _RECORDS_CONTEXT
+
+    return [
+        _sourced_row("Purpose", entry.purpose),
+        _sourced_row("Legal basis", entry.legal_basis),
+        _Row("Model", entry.model or "not declared", "declared" if entry.model else "—"),
+        _Row(
+            "Inputs read",
+            "" if entry.inputs else "not declared",
+            "declared" if entry.inputs else "—",
+            keys=entry.inputs,
+            aside=_INPUTS_CONTEXT,
+        ),
+        _Row(
+            "Run records",
+            "none — nothing emits lineage for this use",
+            "—",
+            aside=_RECORDS_CONTEXT,
+        ),
+        *([_Row("Note", entry.note, "declared")] if entry.note else []),
+    ]
+
+
+def deployer_document(record: Any) -> bytes:
+    """The deployer view of the Art. 30 record as PDF bytes (#56).
+
+    The law and when it applies come first, then the verdict, then one table per
+    use case and the scope, in the text output's order. Purpose and legal basis
+    are the Art. 30 record's own entries, sourced as there.
+    """
+    from . import deployer
+    from .render import EARNED_DEPLOYER
+    from .render import title as record_title
+
+    title = record_title(record)
+    body: list[Flowable] = [_p(title, TITLE), Spacer(1, 4)]
+    for sentence in (
+        f"{record.regulation}.",
+        deployer.APPLIES_FROM,
+        deployer.NOT_DECIDED,
+        "Purpose and legal basis are the Art. 30 record's own entries, not restated.",
+    ):
+        body.append(_p(sentence, SMALL))
+    body.append(Spacer(1, 10))
+    body += _verdict(record, EARNED_DEPLOYER, withheld="view")
+
+    if record.use_cases or record.declared:
+        body.append(_p("The use cases", HEADING))
+        if any(not u.activity.evidenced for u in record.use_cases) or record.declared:
+            body.append(
+                _p(
+                    "Tinted rows are part of why the view does not claim to be a proof. "
+                    "Each also says why in words; the tint adds nothing the text does not.",
+                    SMALL,
+                )
+            )
+    else:
+        body += [
+            Spacer(1, 6),
+            _p("No activity in the record reported a model version, and none is declared."),
+        ]
+
+    for use_case in record.use_cases:
+        a = use_case.activity
+        heading = a.key + (f" ({a.domain})" if a.domain else "")
+        body.append(
+            KeepTogether([_p(heading, HEADING), *_activity_table(_use_case_rows(use_case))])
+        )
+    for entry in record.declared:
+        domain = f" ({entry.domain})" if entry.domain else ""
+        heading = f"{entry.name}{domain} — declared, no lineage"
+        body.append(
+            KeepTogether([_p(heading, HEADING), *_activity_table(_declared_use_rows(entry))])
+        )
+
+    body += _scope(record.scope, title="Scope of this view")
+    name = record.controller.name or "no controller declared"
+    return _document(
+        title,
+        body,
+        footer=f"AI use cases, deployer view, {name}",
         complete=record.complete,
     )
 
