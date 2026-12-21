@@ -6,7 +6,13 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.56.0 — 2026-12-22
+
+Every record now comes as a PDF: the assertion history and the deployer view were the
+two that refused one. The PDF and the workbook now open with the record's name in words,
+including the days the evidence is from. None of this changes what a sign-off covers, so
+no approval reopens. A PDF or workbook that 0.55.0 could already write differs, from the
+same events, only in its title.
 
 - The assertion history is written as a PDF too, with `qedro quality … --out
   quality.pdf`, where it was refused (#56). The verdict comes first, then each checked
