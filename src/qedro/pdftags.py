@@ -18,7 +18,8 @@ writes both:
 PDF/UA-1 (ISO 14289-1, the accessibility standard for PDF) asks for the rest,
 which `TaggedCanvas.save` adds to the catalog: `/MarkInfo`, `/ViewerPreferences`
 showing the title rather than the file name, and an XMP metadata packet with the
-title and the PDF/UA identification. veraPDF checks the result in CI.
+title and the PDF/UA identification. `pdfa` adds what an archive asks for beyond
+that. veraPDF checks the result against both in CI.
 
 Nothing here reads a clock or a random source, so the same flowables give the
 same bytes, as `invariant` mode already ensures for the rest of the file.
@@ -40,6 +41,8 @@ from reportlab.pdfbase.pdfdoc import (
     PDFtrue,
 )
 from reportlab.pdfgen.canvas import Canvas
+
+from . import pdfa
 
 
 class Element:
@@ -214,7 +217,7 @@ class LayoutTags:
 
 
 def _xmp(title: str, lang: str, creator: str) -> bytes:
-    """The XMP packet PDF/UA-1 asks for: the title, and that the file claims PDF/UA-1."""
+    """The XMP packet: the title, and that the file claims PDF/UA-1 and PDF/A-2a."""
     return (
         '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
         '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
@@ -222,11 +225,13 @@ def _xmp(title: str, lang: str, creator: str) -> bytes:
         '<rdf:Description rdf:about=""'
         ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
         ' xmlns:xmp="http://ns.adobe.com/xap/1.0/"'
-        ' xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/">\n'
+        ' xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/"'
+        f"{pdfa.NAMESPACES}>\n"
         f'<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{escape(title)}</rdf:li></rdf:Alt></dc:title>\n'
         f"<dc:language><rdf:Bag><rdf:li>{escape(lang)}</rdf:li></rdf:Bag></dc:language>\n"
         f"<xmp:CreatorTool>{escape(creator)}</xmp:CreatorTool>\n"
         "<pdfuaid:part>1</pdfuaid:part>\n"
+        f"{pdfa.CLAIM}"
         "</rdf:Description>\n"
         "</rdf:RDF>\n"
         "</x:xmpmeta>\n"
@@ -243,6 +248,7 @@ class TaggedCanvas(Canvas):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        pdfa.adopt(self._doc)  # type: ignore[attr-defined]
         self.tags = Tags()
         self.lang = kwargs.get("lang") or ""
 
@@ -312,3 +318,4 @@ class TaggedCanvas(Canvas):
             filters=[],
         )
         catalog.Metadata = doc.Reference(metadata)
+        pdfa.add_output_intent(doc)

@@ -163,8 +163,11 @@ def _verapdf() -> list[str] | None:
     return [command] if command else None
 
 
+#: The two standards every PDF claims, as veraPDF names them: PDF/UA-1 for a screen
+#: reader (#92) and PDF/A-2a for an archive (#102).
+@pytest.mark.parametrize("flavour", ["ua1", "2a"])
 @pytest.mark.parametrize("name", sorted(SAMPLES))
-def test_every_pdf_passes_the_pdf_ua_1_checker(name, tmp_path, capsys):
+def test_every_pdf_passes_the_checker(name, flavour, tmp_path, capsys):
     verapdf = _verapdf()
     if verapdf is None:
         if os.environ.get("QEDRO_VERAPDF_REQUIRED"):
@@ -174,12 +177,45 @@ def test_every_pdf_passes_the_pdf_ua_1_checker(name, tmp_path, capsys):
     path.write_bytes(SAMPLES[name](tmp_path))
     capsys.readouterr()
     result = subprocess.run(
-        [*verapdf, "--flavour", "ua1", "--format", "text", "--verbose", str(path)],
+        [*verapdf, "--flavour", flavour, "--format", "text", "--verbose", str(path)],
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.stdout.startswith("PASS "), result.stdout + result.stderr
+
+
+class TestWhatAnArchiveAsksFor:
+    """PDF/A-2a (#102), as far as pypdf can read it where veraPDF is not installed."""
+
+    def test_the_metadata_claims_both_standards_and_declares_the_one_pdf_a_does_not_know(self):
+        root = PdfReader(BytesIO(render.pdf(ropa_record()))).trailer["/Root"]
+        xmp = root["/Metadata"].get_data().decode()
+        assert "<pdfaid:part>2</pdfaid:part>" in xmp
+        assert "<pdfaid:conformance>A</pdfaid:conformance>" in xmp
+        assert "<pdfuaid:part>1</pdfuaid:part>" in xmp
+        assert "<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>" in xmp
+
+    def test_the_colours_name_the_profile_they_are_meant_in(self):
+        root = PdfReader(BytesIO(render.pdf(ropa_record()))).trailer["/Root"]
+        (intent,) = root["/OutputIntents"]
+        intent = intent.get_object()
+        assert intent["/S"] == "/GTS_PDFA1"
+        profile = intent["/DestOutputProfile"].get_object()
+        assert profile["/N"] == 3
+        data = profile.get_data()
+        assert int.from_bytes(data[:4], "big") == len(data)
+        assert data[36:40] == b"acsp"
+
+    def test_the_line_ending_an_archive_needs_stays_out_of_other_reportlab_documents(self):
+        # qedro changes its own document's streams, never reportlab's class: another
+        # program in the same process still writes what reportlab writes.
+        from reportlab.pdfbase.pdfdoc import PDFDocument, PDFStream
+
+        before = PDFStream.format, PDFDocument.Reference
+        pdf = render.pdf(ropa_record())
+        assert (PDFStream.format, PDFDocument.Reference) == before
+        assert pdf.count(b"endstream") == pdf.count(b"\nendstream")
 
 
 class TestWhatAScreenReaderReads:

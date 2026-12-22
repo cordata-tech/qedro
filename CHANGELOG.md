@@ -6,6 +6,14 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- Every PDF is now also PDF/A-2a, the form of PDF an archive may require so that a file
+  still renders the same decades later (#102), beside the PDF/UA-1 it already met. The
+  pages look as they did; the file says which RGB its colours are meant in, claims the
+  standard in its metadata, and is a few kilobytes larger. The same events still give
+  the same bytes, but not the bytes 0.56.0 wrote. No sign-off reopens.
+
 ## 0.56.0 — 2026-12-22
 
 Every record now comes as a PDF: the assertion history and the deployer view were the

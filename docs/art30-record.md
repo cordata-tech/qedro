@@ -396,9 +396,10 @@ everything descended from the erased dataset, or every step back from the publis
 one with its commit and whether that commit was signed — and a table of the same rows.
 The assertion history gives each checked dataset a table of its expectations, then
 names every dataset nothing checked. Each ends with the scope statement, and the same
-events give the same bytes. `qedro diff` refuses `--out *.pdf` with a sentence naming
-its other formats, since a comparison is read beside the records it compares rather
-than filed (#37, #56).
+events give the same bytes. Every PDF is tagged for a screen reader (PDF/UA-1) and is
+in the form an archive may ask for (PDF/A-2a). `qedro diff` refuses `--out *.pdf` with
+a sentence naming its other formats, since a comparison is read beside the records it
+compares rather than filed (#37, #56, #102).
 
 ## Configuration
 
