@@ -8,6 +8,10 @@ before `1.0`.
 
 ## Unreleased
 
+- A workbook is the same bytes whether or not `lxml` is installed beside qedro (#103).
+  0.55.0 promised the same bytes whenever a workbook is written from the same record, and
+  that failed between two machines where only one had `lxml`. The cells and styles are as
+  before; the bytes differ from those every earlier version wrote.
 - `qedro ropa --out record.jsonld` writes the Art. 30 record as linked data, in the terms
   of the W3C Data Privacy Vocabulary 2.3, so another privacy tool can tell that
   `legitimate-interest` is Art. 6(1)(f) (#94). Every value keeps where it came from, and

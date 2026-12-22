@@ -25,6 +25,7 @@ from __future__ import annotations
 from datetime import datetime
 from io import BytesIO
 from typing import Any
+from xml.etree.ElementTree import canonicalize
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from . import TOMBSTONE, ZIP_EPOCH, words
@@ -123,6 +124,10 @@ def _saved(book: Any) -> bytes:
     `ZIP_EPOCH` and in the order openpyxl wrote it, and the document properties
     without either date. The workbook has no date to state that would be true of
     every file written from the same record.
+
+    Each part's XML is put in one form as well (#103). openpyxl writes it with lxml
+    where something else has installed that, and with the standard library otherwise,
+    and the two spell the same document differently.
     """
     buffer = BytesIO()
     book.save(buffer)
@@ -140,8 +145,19 @@ def _saved(book: Any) -> bytes:
             # The system that wrote it, which ZipInfo otherwise takes from the
             # machine: a workbook written on Windows would differ by that byte.
             info.create_system = 3
-            fixed.writestr(info, core if entry.filename == CORE else written.read(entry))
+            part = core if entry.filename == CORE else written.read(entry)
+            if entry.filename.endswith((".xml", ".rels")):
+                part = _one_form(part)
+            fixed.writestr(info, part)
     return out.getvalue()
+
+
+def _one_form(part: bytes) -> bytes:
+    """An XML part in the W3C's canonical form, which is the same for every spelling of
+    one document. That form leaves out the declaration, so it is put back: spreadsheet
+    programs write one, and it is what says the part is UTF-8."""
+    declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    return (declaration + canonicalize(part.decode("utf-8"))).encode("utf-8")
 
 
 def _title(record: Any) -> str:

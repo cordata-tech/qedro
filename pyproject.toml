@@ -61,9 +61,10 @@ dev = [
     "pypdf>=5.0",
     # Reads the JSON-LD record back as another tool would (#94). qedro writes it with
     # nothing but the standard library.
-    # rdflib and not PyLD, which installs lxml: openpyxl writes a workbook's XML
-    # differently where lxml is present, and the tests compare its bytes.
     "rdflib>=7.1",
+    # openpyxl writes XML with lxml where it is installed, and a workbook has to be the
+    # same bytes either way (#103). qedro itself does not use it.
+    "lxml>=5",
     "pytest>=8",
     # Pinned exactly, unlike everything else here. A ruff release changes which
     # rules fire, and with a floor CI installs whatever is newest: 0.17.0 turned
