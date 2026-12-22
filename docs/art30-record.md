@@ -395,7 +395,8 @@ which has never heard of qedro can tell that `legitimate-interest` is Art. 6(1)(
 Each value says where it came from, as in every other format, and `qedro:mark` is there
 only when the record earned it. A value takes DPV's name only where the vocabulary says
 the two are the same or DPV's is wider; a close or partial match is stated on the term
-instead. A value no vocabulary lists, such as your own purpose, is written with no
+instead. qedro's own terms, the ones that begin with `qedro:`, are explained at
+<https://cordata.tech/qedro/ns>. A value no vocabulary lists, such as your own purpose, is written with no
 address until your vocabulary document gives it one. DPV has published no layout for an
 Art. 30 record, so the layout is qedro's own, and it says nothing about whether the
 processing is lawful. qedro does not read the file back: sign, compare and keep the

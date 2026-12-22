@@ -6,7 +6,13 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.58.0 — 2026-12-22
+
+The Art. 30 record can be written for another privacy tool to read, as JSON-LD in the
+terms of the W3C Data Privacy Vocabulary, a community specification rather than a W3C
+standard. qedro's own terms are explained at <https://cordata.tech/qedro/ns>. No privacy
+tool has been tried with it yet. A workbook no longer differs by what else is installed.
+No approval reopens.
 
 - A workbook is the same bytes whether or not `lxml` is installed beside qedro (#103).
   0.55.0 promised the same bytes whenever a workbook is written from the same record, and
