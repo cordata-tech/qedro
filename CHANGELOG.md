@@ -6,6 +6,17 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- The same events give the same record in whatever order they were read (#104). Where
+  several jobs write a table derived from the erased one, the erasure record named the
+  job whose event was read first, so a renamed file could change it; it now names the
+  first by event time. The assertion history chose a table's domain the same way where
+  jobs of two domains write it. In the other records it took two runs at the same instant,
+  and could change a purpose or a legal basis. A signed record affected by any of these
+  can say something else when it is rebuilt, and its approval then no longer covers it;
+  one whose events were read in time order, with no such tie, does not change.
+
 ## 0.58.0 — 2026-12-22
 
 The Art. 30 record can be written for another privacy tool to read, as JSON-LD in the

@@ -46,7 +46,7 @@ from .events import Event, snowflake
 from .mark import Completeness
 from .quality import Check, once_per_run, reported_checks
 from .signoff import Standing
-from .sources import ReadReport, read_facts, utc
+from .sources import ReadReport, in_order, read_facts, utc
 from .words import count, plural
 
 #: The standard OpenLineage job facet naming the code that ran. dbt, Airflow
@@ -418,7 +418,7 @@ def build(
     depth: int = DEPTH,
 ) -> Record:
     """Walk backwards from *dataset* through the runs that produced it."""
-    events = list(events)
+    events = in_order(events)
     producers: dict[str, list[Event]] = {}
     for event in events:
         for output in event.outputs:

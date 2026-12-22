@@ -42,7 +42,7 @@ from .events import Event
 from .mark import Completeness
 from .ropa import Provenance
 from .signoff import Standing
-from .sources import ReadReport, read_facts, utc
+from .sources import ReadReport, in_order, read_facts, utc
 from .tablehistory import TableHistory
 from .tablemetadata import TableMetadata
 from .tableretention import TableRetention
@@ -819,7 +819,7 @@ def build(
     """
     retentions = [h for h in histories if isinstance(h, TableRetention)]
     histories = [h for h in histories if isinstance(h, TableHistory)]
-    events = list(events)
+    events = in_order(events)
     tombstone = find_tombstone(events, dataset, since=since)
     locations = {d.key: d.location for e in events for d in (*e.inputs, *e.outputs)}
     # The datasets a Delta history export can be meant for (#89): an export names its

@@ -39,7 +39,7 @@ from .events import Event
 from .mark import Completeness
 from .references import References
 from .signoff import Standing
-from .sources import ReadReport, read_facts
+from .sources import ReadReport, in_order, read_facts
 from .stack import Stack
 from .tagexport import ExportedTag, TagExport
 from .vocabulary import Vocabulary
@@ -606,6 +606,7 @@ def build(
     *tags* is a catalog's tag export, which classifies a dataset where no event
     did, as an assertion (#71).
     """
+    events = in_order(events)
     grouped: dict[str, list[Event]] = {}
     for event in events:
         grouped.setdefault(event.job.key, []).append(event)
@@ -960,7 +961,7 @@ def _declaration(
         carriers = [e for e in run if e.job_facet(FACET)]
         return max(carriers, key=lambda e: latest([e])) if carriers else None
 
-    # `sorted` is stable, so runs with equal times stay in the order they were read.
+    # `sorted` is stable, so runs with equal times stay in the order `in_order` gave them.
     ordered = sorted(runs.values(), key=latest, reverse=True)
     for index, run in enumerate(ordered):
         last = carried(run)

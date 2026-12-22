@@ -30,6 +30,7 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import groupby
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -262,6 +263,38 @@ def utc(value: datetime) -> datetime:
     making the one assumption every lineage backend already makes.
     """
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+#: Which of two events with one time comes first: a run starts before it ends.
+_STAGE = {"START": 0, "RUNNING": 1}
+
+
+def in_order(events: Iterable[Event]) -> list[Event]:
+    """*events* in the one order every record is built from (#104).
+
+    By time, then by where in its run each stands, its job and its run, and where all
+    of those are equal by what the event says. An event with no time comes last. The
+    order they were read in decides nothing: that is a file's name or a server's paging,
+    and the same events have to give the same record.
+    """
+
+    def standing(event: Event) -> tuple[Any, ...]:
+        when = event.event_time
+        return (
+            when is None,
+            utc(when).timestamp() if when else 0.0,
+            _STAGE.get(event.event_type, 2),
+            event.job.key,
+            event.run.run_id or "",
+        )
+
+    ordered: list[Event] = []
+    for _, alike in groupby(sorted(events, key=standing), key=standing):
+        tied = list(alike)
+        if len(tied) > 1:
+            tied.sort(key=lambda e: json.dumps(e.raw, sort_keys=True, default=str))
+        ordered += tied
+    return ordered
 
 
 def in_window(event: Event, since: datetime | None, until: datetime | None) -> bool:

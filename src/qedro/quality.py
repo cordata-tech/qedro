@@ -41,7 +41,7 @@ from .config import Config, Controller
 from .events import Dataset, Event
 from .mark import Completeness
 from .signoff import Standing
-from .sources import ReadReport, read_facts, utc
+from .sources import ReadReport, in_order, read_facts, utc
 
 #: The standard OpenLineage facet. Not ours — this one the ecosystem already
 #: agreed on, which is why `quality` needs no schema published beside it.
@@ -213,7 +213,7 @@ def build(
     domains: Sequence[str] = (),
 ) -> Record:
     """Project events into an assertion history."""
-    events = list(events)
+    events = in_order(events)
     checks: dict[str, list[Check]] = {}
     # Domain and whether it was guessed, per dataset. See #9.
     produced: dict[str, tuple[str, bool]] = {}

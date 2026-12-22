@@ -53,7 +53,7 @@ from .events import Event
 from .mark import Completeness
 from .ropa import Activity, Provenance, Record
 from .signoff import Standing
-from .sources import ReadReport
+from .sources import ReadReport, in_order
 
 #: How every rendering names the law it refers to. One text, cited once.
 REGULATION = "Regulation (EU) 2024/1689 (AI Act), consolidated text CELEX 02024R1689-20260727"
@@ -212,7 +212,7 @@ def build(
     """
     declared = tuple(d for d in record.declared if d.model)
     by_job: dict[str, list[Event]] = {}
-    for event in events:
+    for event in in_order(events):
         by_job.setdefault(event.job.key, []).append(event)
 
     use_cases = tuple(
