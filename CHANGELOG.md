@@ -6,7 +6,13 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.57.0 — 2026-12-22
+
+Every PDF is now in the form an archive may require, PDF/A-2a, as well as readable by a
+screen reader. A PDF signed invisibly with pyHanko, tried by hand, kept both; a visible
+signature box did not, because of what the signing tool draws
+([docs/compatibility.md](docs/compatibility.md)). The other formats are unchanged, and no
+approval reopens.
 
 - Every PDF is now also PDF/A-2a, the form of PDF an archive may require so that a file
   still renders the same decades later (#102), beside the PDF/UA-1 it already met. The
