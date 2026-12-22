@@ -6,6 +6,14 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- A vocabulary document can say what a shared vocabulary calls each of its values, under
+  `matches`, and the shipped one maps its values to the W3C Data Privacy Vocabulary 2.3:
+  `legitimate-interest`, for one, is DPV's Art. 6(1)(f). A misspelled prefix or relation
+  is refused with the value's name. No record changes yet, and no sign-off reopens; it is
+  the first part of writing the Art. 30 record for other privacy tools to read (#94).
+
 ## 0.57.0 — 2026-12-22
 
 Every PDF is now in the form an archive may require, PDF/A-2a, as well as readable by a

@@ -20,6 +20,10 @@ exactly six bases. Open means the set is illustrative and an unlisted value is
 perfectly normal; ``purpose`` is open because an organisation's purposes are its
 own. Nothing here rejects a value either way — reporting an unrecognised term is
 the projection's business, and refusing to read evidence is nobody's.
+
+A document may also say what a shared vocabulary calls each value, so that another
+tool can read a record's terms (#94). That is data as well: the addresses are in the
+document, and nothing here knows which shared vocabulary they belong to.
 """
 
 from __future__ import annotations
@@ -36,6 +40,22 @@ from .errors import ConfigError
 #: The document loaded when nobody asks for another one.
 DEFAULT = "dsgvo.yaml"
 
+#: How a value can relate to a concept elsewhere, in the words of SKOS, the W3C's
+#: vocabulary for relating vocabularies. `broad` means the other concept is the
+#: wider of the two, and `narrow` that it covers only part of the value.
+RELATIONS = ("exact", "close", "broad", "narrow")
+
+#: What a document writes where it looked and the shared vocabulary has no concept.
+NO_MATCH = "none"
+
+
+@dataclass(frozen=True)
+class Match:
+    """A concept in another vocabulary, and how a value here relates to it."""
+
+    relation: str
+    iri: str
+
 
 @dataclass(frozen=True)
 class Term:
@@ -48,12 +68,22 @@ class Term:
     #: Values the document flags `personal: false`: data said to be about no
     #: person, such as `subject_type: none`. The document decides, never the code.
     not_personal: frozenset[str] = frozenset()
+    #: Value to its concepts elsewhere, for the values the document maps.
+    mapped: Mapping[str, tuple[Match, ...]] = field(default_factory=dict)
 
     def knows(self, value: str) -> bool:
         return value in self.values
 
     def means(self, value: str) -> str | None:
         return self.values.get(value)
+
+    def matches(self, value: str) -> tuple[Match, ...] | None:
+        """What a shared vocabulary calls *value*.
+
+        Empty where the document says there is no such concept, and None where it
+        says nothing: *nobody looked* is a different answer.
+        """
+        return self.mapped.get(value)
 
     def unrecognised(self, value: str) -> bool:
         """Whether this value is worth surfacing to a reviewer.
@@ -71,6 +101,10 @@ class Vocabulary:
     version: int = 1
     origin: str = ""
     terms: Mapping[str, Term] = field(default_factory=dict)
+    #: The address this document's own terms live under; empty if it gives none.
+    iri: str = ""
+    #: The shared vocabulary its values are mapped to, with the version checked.
+    mapped_to: str = ""
 
     def term(self, key: str) -> Term | None:
         return self.terms.get(key)
@@ -135,11 +169,18 @@ def _build(raw: Mapping[str, Any] | None, *, origin: str) -> Vocabulary:
     if not isinstance(terms_raw, Mapping):
         raise ConfigError(f"`terms` in {origin or 'the vocabulary'} should be a mapping")
 
+    prefixes = _prefixes(raw.get("prefixes"), origin)
+    iri = raw.get("iri", "")
+    if iri != "" and not _is_address(iri):
+        raise ConfigError(
+            f"`iri` in {origin or 'the vocabulary'} should be a web address, not {iri!r}"
+        )
+
     terms = {}
     for key, spec in terms_raw.items():
         if not isinstance(key, str):
             continue
-        terms[key] = _term(key, spec, origin)
+        terms[key] = _term(key, spec, origin, prefixes)
 
     version = raw.get("version")
     return Vocabulary(
@@ -148,10 +189,62 @@ def _build(raw: Mapping[str, Any] | None, *, origin: str) -> Vocabulary:
         version=version if isinstance(version, int) else 1,
         origin=origin,
         terms=terms,
+        iri=iri,
+        mapped_to=_str(raw.get("mapped_to")),
     )
 
 
-def _term(key: str, spec: Any, origin: str) -> Term:
+def _is_address(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith(("https://", "http://"))
+
+
+def _prefixes(raw: Any, origin: str) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping) or not all(
+        isinstance(k, str) and _is_address(v) for k, v in raw.items()
+    ):
+        raise ConfigError(
+            f"`prefixes` in {origin or 'the vocabulary'} should map short names to web addresses"
+        )
+    return dict(raw)
+
+
+def _matches(raw: Any, prefixes: Mapping[str, str], where: str) -> tuple[Match, ...]:
+    """The concepts one value is mapped to. A typo raises, since a concept that does
+    not exist would be written into a record another tool reads."""
+    if raw == NO_MATCH:
+        return ()
+    if not isinstance(raw, Mapping) or not raw:
+        raise ConfigError(
+            f"`matches` for {where} should be `none`, or name concepts under {', '.join(RELATIONS)}"
+        )
+    found = []
+    for relation, named in raw.items():
+        if relation not in RELATIONS:
+            raise ConfigError(
+                f"`matches` for {where} says {relation!r}; it can be {', '.join(RELATIONS)}"
+            )
+        concepts = named if isinstance(named, list) else [named]
+        if not concepts:
+            raise ConfigError(f"`matches` for {where} names no concept under `{relation}`")
+        found += [Match(relation, _address(c, prefixes, where)) for c in concepts]
+    return tuple(found)
+
+
+def _address(concept: Any, prefixes: Mapping[str, str], where: str) -> str:
+    if _is_address(concept):
+        return concept
+    prefix, colon, name = concept.partition(":") if isinstance(concept, str) else ("", "", "")
+    if colon and name and prefix in prefixes:
+        return prefixes[prefix] + name
+    raise ConfigError(
+        f"`matches` for {where} names {concept!r}, which is neither a web address nor a "
+        "name under one of the document's `prefixes`"
+    )
+
+
+def _term(key: str, spec: Any, origin: str, prefixes: Mapping[str, str]) -> Term:
     if not isinstance(spec, Mapping):
         raise ConfigError(f"term `{key}` in {origin or 'the vocabulary'} should be a mapping")
 
@@ -165,6 +258,7 @@ def _term(key: str, spec: Any, origin: str) -> Term:
     # than the thing it describes.
     values = {}
     not_personal = set()
+    mapped = {}
     for value, meaning in values_raw.items():
         if not isinstance(value, str):
             continue
@@ -180,6 +274,9 @@ def _term(key: str, spec: Any, origin: str) -> Term:
                 )
             if not flag:
                 not_personal.add(value)
+            if "matches" in meaning:
+                where = f"`{key}: {value}` in {origin or 'the vocabulary'}"
+                mapped[value] = _matches(meaning["matches"], prefixes, where)
         else:
             values[value] = _str(meaning)
 
@@ -189,6 +286,7 @@ def _term(key: str, spec: Any, origin: str) -> Term:
         closed=bool(spec.get("closed", False)),
         values=values,
         not_personal=frozenset(not_personal),
+        mapped=mapped,
     )
 
 

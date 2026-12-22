@@ -17,6 +17,24 @@ description: >-
   it can be shown to a supervisory authority. Sector overlays (BaFin, DORA)
   belong in their own documents rather than as additions here.
 
+# Where this document's own terms live, for a record another tool reads (#94).
+iri: https://cordata.tech/qedro/ns#
+
+# What the W3C Data Privacy Vocabulary (DPV) calls each value, under `matches`. The
+# relation is one of SKOS's four: `exact`; `close`; `broad`, where DPV's concept is
+# wider than the value; `narrow`, where it covers part of it. `none` says DPV was
+# searched and has no such concept, and a value without `matches` that nobody looked.
+#
+# DPV is a community specification rather than a W3C standard, and a mapping to it says
+# what a word means, never that the processing is lawful. Your own document can map its
+# purposes, which are not listed here, and can use another vocabulary's prefixes.
+mapped_to: W3C Data Privacy Vocabulary (DPV) 2.3
+prefixes:
+  dpv: https://w3id.org/dpv#
+  pd: https://w3id.org/dpv/pd#
+  eu-gdpr: https://w3id.org/dpv/legal/eu/gdpr#
+  loc: https://w3id.org/dpv/loc#
+
 terms:
   legal_basis:
     description: >-
@@ -31,27 +49,33 @@ terms:
         means: >-
           Art. 6(1)(a) — the data subject has given consent for one or more
           specific purposes.
+        matches: {exact: eu-gdpr:A6-1-a}
       contract:
         means: >-
           Art. 6(1)(b) — necessary for the performance of a contract with the
           data subject, or for pre-contractual steps at their request.
+        matches: {exact: eu-gdpr:A6-1-b}
       legal-obligation:
         means: >-
           Art. 6(1)(c) — necessary for compliance with a legal obligation to
           which the controller is subject.
+        matches: {exact: eu-gdpr:A6-1-c}
       vital-interests:
         means: >-
           Art. 6(1)(d) — necessary to protect the vital interests of the data
           subject or of another natural person.
+        matches: {exact: eu-gdpr:A6-1-d}
       public-task:
         means: >-
           Art. 6(1)(e) — necessary for a task carried out in the public interest
           or in the exercise of official authority.
+        matches: {exact: eu-gdpr:A6-1-e}
       legitimate-interest:
         means: >-
           Art. 6(1)(f) — necessary for the legitimate interests of the controller
           or a third party, where those interests are not overridden by the
           rights of the data subject.
+        matches: {exact: eu-gdpr:A6-1-f}
 
   purpose:
     description: >-
@@ -74,24 +98,31 @@ terms:
         means: >-
           Data identifying a person: name, customer number, national identifier,
           document numbers.
+        matches: {close: pd:Identifying}
       contact:
         means: >-
           How a person is reached: address, email address, telephone number.
+        matches: {close: pd:Contact}
       financial:
         means: >-
           Accounts, transactions, balances, payment instruments, credit
           assessments.
+        matches: {close: pd:Financial}
       location:
         means: >-
           Where a person was or is: addresses tied to movement, device location,
           branch or terminal.
+        matches: {close: pd:Location}
       behavioural:
         means: >-
           What a person did: usage, clicks, purchase history, support contacts,
           scores derived from any of these.
+        matches: {close: pd:Behavioural}
       employment:
         means: >-
           The employment relationship: role, working time, payroll, absence.
+        # DPV has parts of this and no concept for the whole.
+        matches: {narrow: [pd:EmploymentHistory, pd:CurrentEmployment, pd:PastEmployment]}
 
   special_category:
     description: >-
@@ -104,22 +135,31 @@ terms:
     values:
       racial-or-ethnic-origin:
         means: Art. 9(1) — data revealing racial or ethnic origin.
+        matches: {narrow: [pd:Race, pd:EthnicOrigin]}
       political-opinions:
         means: Art. 9(1) — data revealing political opinions.
+        matches: {exact: pd:PoliticalOpinion}
       religious-or-philosophical-beliefs:
         means: Art. 9(1) — data revealing religious or philosophical beliefs.
+        matches: {narrow: [pd:ReligiousBelief, pd:PhilosophicalBelief]}
       trade-union-membership:
         means: Art. 9(1) — data revealing trade union membership.
+        matches: {exact: pd:TradeUnionMembership}
       genetic:
         means: Art. 9(1) — genetic data.
+        matches: {exact: pd:Genetic}
       biometric:
         means: >-
           Art. 9(1) — biometric data processed for the purpose of uniquely
           identifying a natural person.
+        # Any biometric data in DPV; Art. 9(1) means only data that identifies a person.
+        matches: {broad: pd:Biometric}
       health:
         means: Art. 9(1) — data concerning health.
+        matches: {exact: pd:Health}
       sex-life-or-orientation:
         means: Art. 9(1) — data concerning a person's sex life or sexual orientation.
+        matches: {close: pd:Sexual}
 
   subject_type:
     description: >-
@@ -130,16 +170,22 @@ terms:
     values:
       employee:
         means: People employed by the controller, including former employees.
+        # DPV does not say whether a former employee is one.
+        matches: {close: dpv:Employee}
       customer:
         means: People in a contractual relationship with the controller.
+        # DPV's customer purchases something; this one has a contract.
+        matches: {close: dpv:Customer}
       prospect:
         means: >-
           People who are not customers and whose data is processed with a view to
           becoming one.
+        matches: none
       none:
         means: >-
           No personal data at all. Recorded rather than left blank, because
           *nobody said* and *no personal data* are different answers.
+        matches: none
         # The one value in this document that says data is about no person. A
         # job a mapping rule leaves out of the record as processing no personal
         # data may touch a table tagged this way without contradicting the rule;
@@ -156,19 +202,25 @@ terms:
     values:
       eu:
         means: Stored in the European Union.
+        # The place itself, which a record says the data is stored in.
+        matches: {exact: loc:EU}
       eea:
         means: Stored in the European Economic Area.
+        matches: {exact: loc:EEA}
       ch:
         means: >-
           Stored in Switzerland, which has an adequacy decision. The record says
           where the data is; whether a transfer occurred and under which
           safeguard is not something lineage carries.
+        matches: {exact: loc:CH}
       us:
         means: >-
           Stored in the United States. A third country for Art. 44 purposes, and
           the record says only that the data is tagged as being there.
+        matches: {exact: loc:US}
       global:
         means: No single jurisdiction declared.
+        matches: none
 
   retention:
     description: >-
@@ -181,11 +233,16 @@ terms:
     values:
       30d:
         means: Erased after thirty days.
+        # DPV has the kind of thing this is; the length is the value.
+        matches: {broad: dpv:StorageDuration}
       1y:
         means: Erased after one year.
+        matches: {broad: dpv:StorageDuration}
       7y:
         means: >-
           Erased after seven years, the period commercial and tax retention
           duties commonly require in DACH jurisdictions.
+        matches: {broad: dpv:StorageDuration}
       10y:
         means: Erased after ten years.
+        matches: {broad: dpv:StorageDuration}

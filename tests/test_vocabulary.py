@@ -13,6 +13,7 @@ loaded, which is the commitment the module exists to keep.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 import tools.facet_schema as generator
@@ -179,3 +180,108 @@ class TestTheArt30ClassificationTerms:
             assert term is not None
             for value in term.values:
                 assert (term.means(value) or "").strip(), f"{key}/{value} says nothing"
+
+
+DPV = dict(
+    line.split("\t")
+    for line in (Path(__file__).parent / "fixtures/dpv-2.3/concepts.tsv")
+    .read_text(encoding="utf-8")
+    .splitlines()
+)
+
+
+class TestWhatEachValueIsCalledInASharedVocabulary:
+    """The mapping to the W3C Data Privacy Vocabulary, which is data too (#94)."""
+
+    def test_every_shipped_value_names_a_concept_or_says_there_is_none(self):
+        words = vocabulary.load()
+        for key, term in words.terms.items():
+            for value in term.values:
+                assert term.matches(value) is not None, f"{key}/{value} says nothing about DPV"
+
+    def test_every_address_is_a_concept_dpv_publishes(self):
+        named = [
+            match.iri
+            for term in vocabulary.load().terms.values()
+            for value in term.values
+            for match in term.matches(value) or ()
+        ]
+        assert named
+        for iri in named:
+            assert iri in DPV, f"{iri} is not in DPV 2.3"
+            assert DPV[iri] != "sunset", f"DPV is retiring {iri}"
+
+    def test_each_lawful_basis_is_the_gdpr_basis_of_the_same_letter(self):
+        term = vocabulary.load().term("legal_basis")
+        assert term is not None
+        for value, meaning in term.values.items():
+            letter = meaning.split("Art. 6(1)(")[1][0]
+            (match,) = term.matches(value) or ()
+            assert match.iri == f"https://w3id.org/dpv/legal/eu/gdpr#A6-1-{letter}"
+            assert match.relation == "exact"
+
+    def test_two_concepts_in_one_value_are_both_narrower_than_it(self):
+        term = vocabulary.load().term("special_category")
+        assert term is not None
+        beliefs = term.matches("religious-or-philosophical-beliefs") or ()
+        assert [m.relation for m in beliefs] == ["narrow", "narrow"]
+        assert [m.iri.split("#")[1] for m in beliefs] == ["ReligiousBelief", "PhilosophicalBelief"]
+
+    def test_the_document_says_which_version_it_was_checked_against(self):
+        assert "2.3" in vocabulary.load().mapped_to
+
+    def test_no_concept_and_nobody_looked_are_different_answers(self):
+        term = vocabulary.parse(
+            "name: v\nterms:\n  k:\n    values:\n"
+            "      a: {means: x, matches: none}\n      b: {means: x}\n      c: bare\n"
+        ).term("k")
+        assert term is not None
+        assert term.matches("a") == ()
+        assert term.matches("b") is None
+        assert term.matches("c") is None
+        assert term.matches("never-listed") is None
+
+    def test_an_organisation_maps_its_own_purposes_to_any_vocabulary(self):
+        words = vocabulary.parse(
+            "name: house\niri: https://house.example/terms#\n"
+            "prefixes: {ex: 'https://shared.example/ns#'}\n"
+            "terms:\n  purpose:\n    values:\n      dunning:\n"
+            "        matches: {close: 'ex:Collection', broad: ['ex:Finance', 'https://a.example/B']}\n"
+        )
+        term = words.term("purpose")
+        assert term is not None
+        assert [(m.relation, m.iri) for m in term.matches("dunning") or ()] == [
+            ("close", "https://shared.example/ns#Collection"),
+            ("broad", "https://shared.example/ns#Finance"),
+            ("broad", "https://a.example/B"),
+        ]
+        assert words.iri == "https://house.example/terms#"
+
+    @pytest.mark.parametrize(
+        ("matches", "says"),
+        [
+            ("{exact: 'dvp:Consent'}", "dvp"),
+            ("{same: 'https://a.example/B'}", "same"),
+            ("{exact: Consent}", "Consent"),
+            ("{exact: 7}", "7"),
+            ("{exact: []}", "exact"),
+            ("{}", "none"),
+            ("yes", "none"),
+        ],
+    )
+    def test_a_mapping_that_cannot_be_read_raises_and_names_the_value(self, matches, says):
+        with pytest.raises(ConfigError, match=says) as raised:
+            vocabulary.parse(
+                f"name: v\nterms:\n  k:\n    values:\n      a: {{matches: {matches}}}\n"
+            )
+        assert "k: a" in str(raised.value)
+
+    @pytest.mark.parametrize("line", ["iri: terms", "iri: 7", "prefixes: [a]", "prefixes: {ex: x}"])
+    def test_an_address_that_is_not_one_raises(self, line):
+        with pytest.raises(ConfigError, match=line.split(":")[0]):
+            vocabulary.parse(f"name: v\n{line}\nterms: {{}}\n")
+
+    def test_the_loader_knows_no_shared_vocabulary(self):
+        # A DPV address in the code would make one ontology the built-in one.
+        for path in Path(vocabulary.__file__).parent.rglob("*.py"):
+            assert "w3id.org" not in path.read_text(encoding="utf-8"), path.name

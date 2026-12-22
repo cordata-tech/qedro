@@ -575,6 +575,29 @@ in one place: a job left out as processing no personal data may touch a dataset
 classified with such a value without contradicting the rule. A vocabulary of your own
 flags its own values; a value it does not flag counts as personal.
 
+A value can also name its concept in a shared vocabulary, so that another tool can tell
+that `legitimate-interest` means Art. 6(1)(f). The shipped document maps its values to
+version 2.3 of the W3C Data Privacy Vocabulary (DPV), a community specification rather
+than a W3C standard:
+
+```yaml
+prefixes:
+  dpv: https://w3id.org/dpv#
+terms:
+  purpose:
+    values:
+      fraud-detection:
+        matches: {exact: dpv:FraudPreventionAndDetection}
+```
+
+`exact` and `close` say how near the two are; `broad` says the shared concept is wider
+than the value, and `narrow` that it covers part of it. `matches: none` records that
+somebody looked and found no concept, as for the shipped `prospect` and `global`. DPV
+has no concept for a retention period of a given length, only for a storage duration in
+general, and the shipped document lists no purposes, so those are for your own document
+to map. The mapping changes no record today; writing the Art. 30 record in these terms
+is the next part of #94.
+
 ## The deployer view
 
 `--view deployer` shows the same record per AI use case, answering the questions the
