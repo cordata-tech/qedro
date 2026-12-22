@@ -1,0 +1,91 @@
+# How the Art. 30 record is written as linked data (JSON-LD), for another privacy tool
+# to read (#94).
+#
+# This file is DATA, like the vocabularies beside it: which class and which property of
+# the W3C Data Privacy Vocabulary (DPV) each part of a record takes. The code that
+# writes the record names the parts, and no address of DPV's. What each *value* is
+# called is not here; the vocabulary document says that, under `matches`.
+#
+# Checked against DPV 2.3, a community specification rather than a W3C standard. DPV has
+# published no layout for an Art. 30 record: its guide for one was an empty draft on
+# 2026-12-22, so this one is qedro's own.
+
+name: dpv
+mapped_to: W3C Data Privacy Vocabulary (DPV) 2.3
+
+prefixes:
+  dpv: https://w3id.org/dpv#
+  pd: https://w3id.org/dpv/pd#
+  eu-gdpr: https://w3id.org/dpv/legal/eu/gdpr#
+  loc: https://w3id.org/dpv/loc#
+  dct: http://purl.org/dc/terms/
+  rdfs: http://www.w3.org/2000/01/rdf-schema#
+  skos: http://www.w3.org/2004/02/skos/core#
+  xsd: http://www.w3.org/2001/XMLSchema#
+  qedro: https://cordata.tech/qedro/ns#
+
+# `property` leads to the part, and `type` is what it is. `concept` is there for a part
+# whose concepts are things rather than classes: a place is one place, so a storage
+# location has the European Union as its location rather than being one.
+parts:
+  record: {type: dpv:ROPA}
+  controller: {property: dpv:hasDataController, type: dpv:DataController}
+  contact: {property: dpv:hasContact}
+  representative: {property: dpv:hasRepresentative, type: dpv:Representative}
+  dpo: {property: dpv:hasDataProtectionOfficer, type: dpv:DataProtectionOfficer}
+  activity: {property: dpv:hasProcess, type: dpv:Process}
+  purpose: {property: dpv:hasPurpose, type: dpv:Purpose}
+  legal_basis: {property: dpv:hasLegalBasis, type: dpv:LegalBasis}
+  data_category: {property: dpv:hasPersonalData, type: dpv:PersonalData}
+  special_category: {property: dpv:hasPersonalData, type: dpv:SpecialCategoryPersonalData}
+  subject_type: {property: dpv:hasDataSubject, type: dpv:DataSubject}
+  residency: {property: dpv:hasStorageCondition, type: dpv:StorageLocation, concept: dpv:hasLocation}
+  retention: {property: dpv:hasStorageCondition, type: dpv:StorageDuration}
+  recipients: {property: dpv:hasRecipient, type: dpv:Recipient}
+  security_measures:
+    property: dpv:hasTechnicalOrganisationalMeasure
+    type: dpv:TechnicalOrganisationalMeasure
+
+# What DPV has no name for, under qedro's own address, and what each one means.
+own:
+  provenance: >-
+    Where a value came from: `facet`, emitted by the job that ran; `catalog`, a tag
+    export; `mapping`, a file somebody wrote; `declared`, somebody's account of
+    processing that emits no lineage. Only `facet` is evidence.
+  value: The value as the record holds it, in the organisation's own words.
+  term: The entry in the vocabulary document that a value is.
+  unrecognised: True where the vocabulary closes the term and does not list the value.
+  declaredBy: The jobs whose events tagged the dataset, where this activity's own did not.
+  classification: >-
+    A classification this layout has no DPV property for, or one saying that data
+    describes no person.
+  evidence: >-
+    Whether an activity is in the record because it ran and emitted lineage (`lineage`),
+    or because somebody declared it (`declared`).
+  job: The job the activity is, as its events name it.
+  source: The tag export a value was read from.
+  domain: The part of the organisation the activity belongs to.
+  reads: A dataset the activity read.
+  writes: A dataset the activity wrote.
+  unclassified: >-
+    A dataset the activity touched that carried no classification. This does not say
+    that it holds no personal data.
+  runs: How many runs of the job the record saw.
+  firstSeen: When the first event of the job in view happened.
+  lastSeen: When the last event of the job in view happened.
+  gap: Why an activity does not stand on emitted evidence.
+  note: What the person who declared an activity added.
+  complete: >-
+    Whether the record stands on its own evidence. False means it was written and some
+    part of it rests on an assertion, or was not seen.
+  mark: The mark of a complete record. Absent from every other record.
+  verdict: What a complete record's mark stands for. Absent from every other record.
+  reason: Why the record is not complete.
+  scope: What the record looked at, in order, one statement to an entry.
+  outOfView: What the record cannot see, whether or not it is complete.
+  vocabulary: The name of the vocabulary document the record's terms come from.
+  version: The version of qedro that wrote the record.
+  replaces: The file of the record that this regenerated one would replace.
+  signoff: A person's sign-off on the record, as the record's own JSON holds it.
+  fieldReview: The approvals of single fields, as the record's own JSON holds them.
+  checks: The field checks, as the record's own JSON holds them.

@@ -34,7 +34,7 @@ from . import ZIP_EPOCH, __version__, signoff, snapshot, words
 from .errors import UsageError
 
 #: Formats a projection renders beside its JSON, under the same name.
-RENDERED = (".pdf", ".xlsx", ".md", ".txt")
+RENDERED = (".pdf", ".xlsx", ".md", ".txt", ".jsonld")
 
 CAVEAT = (
     "This pack has no mark of its own. Each record in it keeps its own verdict and "

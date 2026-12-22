@@ -550,6 +550,9 @@ class Record:
     scope: Scope = field(default_factory=Scope)
     completeness: Completeness = field(default_factory=Completeness)
     vocabulary: str = ""
+    #: The document itself, for the JSON-LD, which writes what each value is called in a
+    #: shared vocabulary (#94). None for a record built by hand.
+    terms: Vocabulary | None = field(default=None, compare=False, repr=False)
     generated_from: str = ""
     #: Processing that emits no lineage, as somebody declared it. Kept out of
     #: `activities` so nothing that iterates over those — counts, domains, the
@@ -673,6 +676,7 @@ def build(
         scope=scope,
         completeness=completeness,
         vocabulary=vocabulary.name,
+        terms=vocabulary,
         generated_from=report.origin if report else "",
         declared=tuple(declared),
         stores=stores,

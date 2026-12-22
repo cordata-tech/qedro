@@ -374,9 +374,33 @@ have is refused with the reason.
 
 ## Output
 
-`--format text|markdown|json|xlsx|pdf`, and `--out` to write a file. The format follows
+`--format text|markdown|json|jsonld|xlsx|pdf`, and `--out` to write a file. The format follows
 the filename when you do not say — `--out ropa.xlsx` is a workbook, `--out ropa.md`
 is markdown — and an explicit `--format` always wins.
+
+**jsonld is for another privacy tool**, and only the Art. 30 record has it.
+`qedro ropa … --out record.jsonld` writes the record in the terms of the W3C Data Privacy
+Vocabulary (DPV), a community specification rather than a W3C standard, so that a tool
+which has never heard of qedro can tell that `legitimate-interest` is Art. 6(1)(f):
+
+```json
+"dpv:hasLegalBasis": [{
+  "@type": ["dpv:LegalBasis", "eu-gdpr:A6-1-f"],
+  "qedro:value": "legitimate-interest",
+  "qedro:provenance": "mapping",
+  "qedro:term": {"@id": "qedro:legal_basis/legitimate-interest"}
+}]
+```
+
+Each value says where it came from, as in every other format, and `qedro:mark` is there
+only when the record earned it. A value takes DPV's name only where the vocabulary says
+the two are the same or DPV's is wider; a close or partial match is stated on the term
+instead. A value no vocabulary lists, such as your own purpose, is written with no
+address until your vocabulary document gives it one. DPV has published no layout for an
+Art. 30 record, so the layout is qedro's own, and it says nothing about whether the
+processing is lawful. qedro does not read the file back: sign, compare and keep the
+`.json`, which holds everything and is the record. JSON-LD leaves out the explanations,
+the regulation's wording and which system each job ran on (#94).
 
 **xlsx is the one an auditor asks for**, and it is the only output that has to
 survive being forwarded. Two sheets: the activities, and the scope. The verdict
@@ -595,8 +619,8 @@ than the value, and `narrow` that it covers part of it. `matches: none` records 
 somebody looked and found no concept, as for the shipped `prospect` and `global`. DPV
 has no concept for a retention period of a given length, only for a storage duration in
 general, and the shipped document lists no purposes, so those are for your own document
-to map. The mapping changes no record today; writing the Art. 30 record in these terms
-is the next part of #94.
+to map. The mapping is what `--out record.jsonld` writes the record in, and it changes
+no other format (#94).
 
 ## The deployer view
 

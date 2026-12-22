@@ -64,6 +64,7 @@ def formats_for(kind: type) -> list[str]:
 FORMATS = formats_for(Record)
 ERASURE_FORMATS = formats_for(erasure.Record)
 QUALITY_FORMATS = formats_for(quality.Record)
+PROVENANCE_FORMATS = formats_for(provenance.Record)
 DEPLOYER_FORMATS = formats_for(deployer.DeployerRecord)
 COMPARISON_FORMATS = formats_for(compare.Comparison)
 
@@ -540,13 +541,13 @@ class TestQualityRendering:
 class TestProvenanceRendering:
     """What only the chain can get wrong."""
 
-    @pytest.mark.parametrize("fmt", FORMATS)
+    @pytest.mark.parametrize("fmt", PROVENANCE_FORMATS)
     def test_an_unknown_signature_is_never_rendered_as_unsigned(self, fmt):
         out = readable(provenance_record(), fmt).lower()
         assert "unknown" in out
         assert "not signed" not in out
 
-    @pytest.mark.parametrize("fmt", FORMATS)
+    @pytest.mark.parametrize("fmt", PROVENANCE_FORMATS)
     def test_a_reported_signature_names_what_reported_it(self, fmt):
         built = provenance.build(
             [provenance_event(writes=["scores"], signed=True)],
@@ -555,7 +556,7 @@ class TestProvenanceRendering:
         )
         assert "cordata_provenance" in readable(built, fmt)
 
-    @pytest.mark.parametrize("fmt", FORMATS)
+    @pytest.mark.parametrize("fmt", PROVENANCE_FORMATS)
     def test_a_chain_that_ended_says_why_in_the_row(self, fmt):
         assert "nothing in the window produced it" in readable(provenance_record(), fmt)
 

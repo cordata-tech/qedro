@@ -8,11 +8,15 @@ before `1.0`.
 
 ## Unreleased
 
+- `qedro ropa --out record.jsonld` writes the Art. 30 record as linked data, in the terms
+  of the W3C Data Privacy Vocabulary 2.3, so another privacy tool can tell that
+  `legitimate-interest` is Art. 6(1)(f) (#94). Every value keeps where it came from, and
+  the mark is there only when the record earned it. The other records have no such form
+  and say so. It adds nothing to install.
 - A vocabulary document can say what a shared vocabulary calls each of its values, under
-  `matches`, and the shipped one maps its values to the W3C Data Privacy Vocabulary 2.3:
-  `legitimate-interest`, for one, is DPV's Art. 6(1)(f). A misspelled prefix or relation
-  is refused with the value's name. No record changes yet, and no sign-off reopens; it is
-  the first part of writing the Art. 30 record for other privacy tools to read (#94).
+  `matches`, and the shipped one maps its values to that same vocabulary. A misspelled
+  prefix or relation is refused with the value's name. No other format changes, and no
+  sign-off reopens (#94).
 
 ## 0.57.0 — 2026-12-22
 

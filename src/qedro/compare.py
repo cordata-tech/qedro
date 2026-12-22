@@ -36,7 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import document, words
+from . import document, linked, words
 from .errors import ConfigError, UsageError
 from .ropa import Provenance
 from .scope import Scope
@@ -423,6 +423,7 @@ def read(path: str) -> Side:
         raise ConfigError(f"{path} is not JSON: {error}") from error
     if not isinstance(raw, dict):
         raise ConfigError(f"{path} is JSON but not a qedro record")
+    linked.refuse(raw, path)
     if register_module.looks_like(raw):
         return register_side(register_module.parse(raw, origin=path), origin=path)
     return side(raw, origin=path)

@@ -240,6 +240,8 @@ class TestChoosingTheErasureAmongSeveral:
         assert out.complete
         expected = f"written after the emitted {said}"
         for fmt, renderer in render.FORMATS.items():
+            if not render.supports(fmt, type(out)):
+                continue
             if fmt == "json":
                 continue  # carries the verdict as fields, not as a sentence
             rendered = as_text(renderer(out))
@@ -389,6 +391,8 @@ class TestADeleteRunAsTheErasure:
             "job_type": "DELETE", "job": "acme/erasure", "producer": WAREHOUSE_LINEAGE,
         }  # fmt: skip
         for fmt, renderer in render.FORMATS.items():
+            if not render.supports(fmt, type(out)):
+                continue
             if fmt == "json":
                 continue
             assert "the `DELETE` run of" in as_text(renderer(out)).replace("'", "`"), fmt
@@ -504,6 +508,8 @@ class TestAViewReachedThroughWhatItReads:
         )  # fmt: skip
         assert document["scope"]["through_view"] == 1
         for fmt, renderer in render.FORMATS.items():
+            if not render.supports(fmt, type(out)):
+                continue
             if fmt != "json":
                 assert "reached through" in as_text(renderer(out)), fmt
 
@@ -637,6 +643,8 @@ class TestHowADescendantWasWritten:
 
         out = self.written(self.curate(materialized="incremental"))
         for fmt, renderer in render.FORMATS.items():
+            if not render.supports(fmt, type(out)):
+                continue
             rendered = renderer(out)
             if fmt == "json":
                 [d] = json_lib.loads(rendered)["descendants"]

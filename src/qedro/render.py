@@ -1,17 +1,16 @@
 """Turning a :class:`~qedro.ropa.Record` into something a person receives.
 
-Four formats — text for a terminal, markdown for a repository or a document,
-json for whatever consumes this next, and xlsx for the auditor, who asks for a
-spreadsheet and will not be talked out of it. The first three are strings; xlsx
-is bytes and lives in its own module, because a workbook is layout as well as
-content and mixing that in here would bury the two rules below.
+Text for a terminal, markdown for a repository or a document, json for whatever
+consumes this next, jsonld for another privacy tool (`linked.py`), pdf, and xlsx for the auditor, who asks for a
+spreadsheet and will not be talked out of it. The pdf and the workbook are bytes and
+each live in a module of their own, because they are layout as well as content and
+mixing that in here would bury the two rules below.
 
 **Each format is one function that dispatches on the artefact it is given.**
 `ropa` and `quality` are different records and want different tables, but they
 share a scope statement, a mark and a set of reasons — and the rules below are
-about exactly those. A second registry per projection would have let four
-formats times three projections drift into twelve slightly different
-summaries; `singledispatch` keeps the shared parts shared and the tests
+about exactly those. A second registry per projection would have let every
+format times every projection drift into slightly different summaries; `singledispatch` keeps the shared parts shared and the tests
 parametrised over both axes.
 
 **Every format prints the scope statement**, and none of them may make it
@@ -33,7 +32,7 @@ from functools import singledispatch
 from pathlib import Path
 from typing import Any
 
-from . import TOMBSTONE, __version__, explain, signoff, words
+from . import TOMBSTONE, __version__, explain, linked, signoff, words
 from . import changes as changes_module
 from . import compare as compare_module
 from . import deployer as deployer_module
@@ -45,6 +44,7 @@ from .errors import UsageError
 from .ropa import ART30_ASSERTED_ONLY, ART30_COVERED, ART30_ITEMS, Activity, Record
 from .scope import Scope
 from .sources import ReadFacts
+from .vocabulary import Vocabulary
 
 #: The shape of the JSON documents, which `qedro diff` needs before it can
 #: compare two of them (#14). It changes only when a consumer that read the old
@@ -2147,6 +2147,24 @@ def _(record: deployer_module.DeployerRecord) -> bytes:
     return _pdf_module().deployer_document(record)
 
 
+@singledispatch
+def jsonld(record: object) -> str:
+    """The record as linked data, for another privacy tool (#94).
+
+    The Art. 30 record only: it is the one a shared vocabulary has concepts for.
+    """
+    raise UsageError(
+        "JSON-LD output is available for the Art. 30 record only — --out record.json "
+        "gives any other record in full"
+    )
+
+
+@jsonld.register
+def _(record: Record) -> str:
+    payload = linked.ropa(_json.loads(json(record)), record.terms or Vocabulary(name=""))
+    return _json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
+
 def supports(fmt: str, kind: type) -> bool:
     """Whether *fmt* has a renderer for records of *kind*, rather than a refusal."""
     renderer = FORMATS[fmt]
@@ -2159,6 +2177,7 @@ FORMATS: dict[str, object] = {
     "text": text,
     "markdown": markdown,
     "json": json,
+    "jsonld": jsonld,
     "xlsx": xlsx,
     "pdf": pdf,
 }
@@ -2672,6 +2691,7 @@ BY_SUFFIX = {
     ".md": "markdown",
     ".markdown": "markdown",
     ".json": "json",
+    ".jsonld": "jsonld",
     ".txt": "text",
     ".xlsx": "xlsx",
     ".pdf": "pdf",

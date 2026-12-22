@@ -45,7 +45,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import fieldreview, signing
+from . import fieldreview, linked, signing
 from .errors import UsageError
 
 #: The states, in order. `draft` is where every version of a record starts.
@@ -466,6 +466,7 @@ def read_record(path: str | Path) -> Mapping[str, Any]:
         raise UsageError(
             f"{path} is not JSON — sign the record qedro wrote with --out record.json"
         ) from None
+    linked.refuse(payload, path)
     if not (isinstance(payload, dict) and isinstance(payload.get("qedro"), dict)):
         raise UsageError(f"{path} is not a record qedro wrote: it has no `qedro` block")
     return payload

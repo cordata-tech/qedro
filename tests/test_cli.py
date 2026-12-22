@@ -525,7 +525,7 @@ class TestQuality:
 
     def test_every_format_is_reachable(self, tmp_path, capsys):
         events, config = _asserting_estate(tmp_path)
-        for fmt in sorted(f for f in render.names() if f != "pdf"):  # no PDF yet, #37
+        for fmt in sorted(set(render.names()) - {"pdf", "jsonld"}):
             argv = ["quality", str(events), "--config", str(config), "--format", fmt]
             if render.is_binary(fmt):
                 out = tmp_path / f"history.{fmt}"
@@ -613,7 +613,7 @@ class TestProvenance:
 
     def test_every_format_is_reachable(self, tmp_path, capsys):
         events, config = _chain_estate(tmp_path)
-        for fmt in sorted(render.names()):
+        for fmt in sorted(set(render.names()) - {"jsonld"}):
             argv = [
                 "provenance",
                 str(events),
@@ -694,7 +694,7 @@ class TestTheDeployerView:
 
     def test_the_view_is_reachable_in_every_format(self, tmp_path, capsys):
         events, config = _estate(tmp_path, facet=True)
-        for fmt in sorted(f for f in render.names() if f != "pdf"):  # no PDF yet, #37
+        for fmt in sorted(set(render.names()) - {"pdf", "jsonld"}):
             argv = ["ropa", str(events), "--config", str(config), "--view", "deployer"]
             argv += ["--format", fmt]
             if render.is_binary(fmt):

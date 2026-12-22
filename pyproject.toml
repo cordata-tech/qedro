@@ -59,6 +59,11 @@ dev = [
     # The PDF tests render with reportlab and read the text back with pypdf.
     "reportlab>=4.0",
     "pypdf>=5.0",
+    # Reads the JSON-LD record back as another tool would (#94). qedro writes it with
+    # nothing but the standard library.
+    # rdflib and not PyLD, which installs lxml: openpyxl writes a workbook's XML
+    # differently where lxml is present, and the tests compare its bytes.
+    "rdflib>=7.1",
     "pytest>=8",
     # Pinned exactly, unlike everything else here. A ruff release changes which
     # rules fire, and with a floor CI installs whatever is newest: 0.17.0 turned
@@ -98,7 +103,7 @@ where = ["src"]
 # The shipped starter ontology. It is data the tool loads at runtime, so it has
 # to be installed beside the code rather than only existing in the repository.
 [tool.setuptools.package-data]
-qedro = ["vocabularies/*.yaml", "regulations/*.yaml", "checklists/*.yaml", "triggers/*.yaml", "demo/*.yaml"]
+qedro = ["vocabularies/*.yaml", "regulations/*.yaml", "checklists/*.yaml", "triggers/*.yaml", "profiles/*.yaml", "demo/*.yaml"]
 
 [tool.ruff]
 line-length = 100
