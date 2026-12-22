@@ -6,7 +6,10 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.58.1 — 2026-12-23
+
+A fix for records that could change although their events had not. Most records are the
+same as 0.58.0 wrote; the entry says which are not, and when an approval is needed again.
 
 - The same events give the same record in whatever order they were read (#104). Where
   several jobs write a table derived from the erased one, the erasure record named the
