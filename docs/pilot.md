@@ -39,6 +39,9 @@ what qedro sees on each.
   emitter sends; dbt, Airflow, Spark, Spark on Databricks, Spark writing Iceberg tables
   and Flink are tested against real captures ([compatibility.md](compatibility.md) lists
   versions).
+- **Or a warehouse that keeps its own history.** Work that runs in Snowflake, Databricks
+  or BigQuery needs no OpenLineage to begin with: the history the warehouse already has
+  gives [a first record the same day](#a-first-record-the-same-day-from-your-warehouses-history).
 - **Two weeks of events or more.** The projections describe what ran in a window, so a
   weekly job needs at least two runs before its absence means anything, and the quality
   history and erasure check both compare runs over time.
@@ -55,19 +58,138 @@ warehouse:
 | a dbt model on Snowflake | `dbt-ol`, naming tables `snowflake://<ORG-ACCOUNT>` + `DATABASE.schema.table` in dbt's case | **yes**, dbt-snowflake 1.12 on a trial account (#78), keyed in Snowflake's case so a name typed as Snowsight shows it finds the table (#85); object tags classify it from a `TAG_REFERENCES` export (#86); an erasure counts Time Travel, so it withholds the mark on Snowflake (#87) |
 | a dbt model on Databricks | `dbt-ol`, naming tables `databricks://<host>` + `catalog.schema.table` | **yes**, dbt-databricks 1.13 on a SQL warehouse (#77), named as Spark names the same table (#79); an erasure counts its tables as Delta (#80), and a `DESCRIBE HISTORY` export settles whether the erased rows are gone (#81) |
 | a notebook or job on Databricks classic compute | openlineage-spark, installed on the cluster by an init script | **yes**, Runtime 15.4 (#67); tables are named by their Unity Catalog name |
-| a job on Databricks serverless compute, or a Databricks SQL warehouse query | nothing: the Spark listener cannot be installed there | not seen by qedro (#76) |
-| Snowflake tasks, stored procedures, Snowpipe, a BI tool's queries | nothing | not seen by qedro (#76) |
+| a job on Databricks serverless compute, or a Databricks SQL warehouse query | nothing: the Spark listener cannot be installed there | not from events, but **yes** from [the warehouse's history](#a-first-record-the-same-day-from-your-warehouses-history) for a SQL warehouse (#76) |
+| statements run inside Snowflake or BigQuery, such as a worksheet's or a scheduled query's | nothing | not from events, but **yes** from [the warehouse's history](#a-first-record-the-same-day-from-your-warehouses-history) (#76); Snowflake tasks, stored procedures and Snowpipe have no capture yet |
 | an Airflow task | the OpenLineage provider | **yes**, Airflow 3.3 and 3.4 |
 | Spark writing Iceberg tables through a REST catalog | openlineage-spark | **yes**, Spark 4.1 (qedro-lab#8) |
 
 Two consequences matter for a first run. A platform where much of the work runs inside
 the warehouse gives a record that covers only part of it, and every record says that in
-its scope statement rather than leaving it to be noticed; #76 is how that gap closes.
+its scope statement rather than leaving it to be noticed; converting the warehouse's own
+history, below, adds the rest.
 And on Databricks with dbt, dbt and Spark name a Unity Catalog table differently,
 `databricks://<host>` and `unity-catalog` before the same `catalog.schema.table`; qedro
 names both `unity-catalog/catalog.schema.table`, from 0.38.0, so a provenance chain or an
 erasure crosses from a dbt model to a notebook and back. Tables in the workspace's own
 Hive metastore keep the workspace host in their name.
+
+## A first record the same day, from your warehouse's history
+
+Snowflake, Databricks and BigQuery each keep a history of the statements they ran and the
+tables those read and wrote. [warehouse-lineage](https://github.com/cordata-tech/warehouse-lineage)
+turns an export of it into OpenLineage events, so a first record needs no change to any
+pipeline. It takes three steps: export, convert, and list the jobs.
+
+**The export stays on your machine.** It holds SQL text, and SQL can hold personal data,
+such as an e-mail address in a `WHERE`. Neither tool sends it anywhere, and the events
+made from it hold no statement text and no user, only a name taken from a statement's
+comment or tag where it has one. Delete the export once it is converted.
+
+**These queries take the last 30 days, and only statements that wrote a table or view.**
+Every read by a dashboard or a person would otherwise become an activity of its own,
+because a read without a tag or a comment has only its query id for a name. Such reads can
+be processing too, so a record made this way does not cover them; take the last condition
+out of the query to add them.
+
+### Snowflake
+
+`ACCESS_HISTORY` needs Enterprise edition or higher. It keeps a year and can be three hours
+behind. Reading it takes a role with the `GOVERNANCE_VIEWER` database role on the
+`SNOWFLAKE` database, or `IMPORTED PRIVILEGES` on that database, which
+[an account administrator grants](https://docs.snowflake.com/en/sql-reference/account-usage).
+Save this as `history.sql`:
+
+```sql
+SELECT a.QUERY_ID,
+       TO_VARCHAR(a.QUERY_START_TIME, 'YYYY-MM-DD"T"HH24:MI:SS.FF6TZH:TZM') AS QUERY_START_TIME,
+       TO_VARCHAR(q.END_TIME, 'YYYY-MM-DD"T"HH24:MI:SS.FF6TZH:TZM') AS END_TIME,
+       a.DIRECT_OBJECTS_ACCESSED, a.BASE_OBJECTS_ACCESSED,
+       a.OBJECTS_MODIFIED, a.OBJECT_MODIFIED_BY_DDL,
+       q.QUERY_TYPE, q.QUERY_TEXT, q.QUERY_TAG, q.EXECUTION_STATUS
+FROM SNOWFLAKE.ACCOUNT_USAGE.ACCESS_HISTORY a
+JOIN SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY q ON q.QUERY_ID = a.QUERY_ID
+WHERE a.QUERY_START_TIME >= DATEADD(day, -30, CURRENT_TIMESTAMP())
+  AND (ARRAY_SIZE(a.OBJECTS_MODIFIED) > 0 OR a.OBJECT_MODIFIED_BY_DDL IS NOT NULL);
+```
+
+```console
+$ snow sql -f history.sql --format json > history.json
+$ mkdir events
+$ warehouse-lineage snowflake history.json --account <ORG-ACCOUNT> --out events/history.jsonl
+```
+
+### Databricks
+
+`system.access.table_lineage` and `system.query.history` keep 395 days unless an
+administrator changed it. Reading them takes `USE CATALOG` on `system`, and `USE SCHEMA`
+and `SELECT` on both schemas,
+[which an administrator grants](https://docs.databricks.com/aws/en/admin/system-tables/).
+In a notebook, with a volume you may write to:
+
+```python
+where = "event_date >= current_date() - INTERVAL 30 DAYS AND target_table_full_name IS NOT NULL"
+lineage = spark.table("system.access.table_lineage").where(where)
+history = spark.table("system.query.history").where(
+    "start_time >= current_date() - INTERVAL 30 DAYS"
+)
+for name, rows in (("table_lineage", lineage), ("query_history", history)):
+    rows.coalesce(1).write.mode("overwrite").json(f"/Volumes/<catalog>/<schema>/<volume>/{name}")
+```
+
+Each directory then holds one `part-….json` file. Download both and convert them:
+
+```console
+$ mkdir events
+$ warehouse-lineage databricks table_lineage.json --query-history query_history.json \
+    --host <workspace>.cloud.databricks.com --out events/history.jsonl
+```
+
+Databricks shows `<REDACTED>` in place of the statement's text to anyone who is neither an
+account administrator nor in the `databricks_pii_access` group. The conversion works either
+way, but a statement named only in a comment then goes by its id, and those written by one
+notebook or job by that notebook's or job's.
+
+### BigQuery
+
+`JOBS_BY_PROJECT` keeps 180 days. Reading it takes the
+[BigQuery User and BigQuery Resource Viewer roles](https://cloud.google.com/bigquery/docs/information-schema-jobs)
+on the project. Save this as `history.sql`, with the region your datasets are in:
+
+```sql
+SELECT job_id, creation_time, end_time, job_type, statement_type, state, query,
+       referenced_tables, referenced_logical_views, destination_table, labels, error_result
+FROM `region-eu`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
+WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
+  AND destination_table.dataset_id IS NOT NULL
+  AND NOT STARTS_WITH(destination_table.dataset_id, '_')
+```
+
+```console
+$ bq query --nouse_legacy_sql --format=json --max_rows=1000000 < history.sql > history.json
+$ mkdir events
+$ warehouse-lineage bigquery history.json --out events/history.jsonl
+```
+
+The last condition leaves out results BigQuery keeps in a hidden dataset, which is where a
+plain `SELECT` writes.
+
+### Then, for any of the three
+
+`qedro init` reads the events and writes a `qedro.yaml` that lists the jobs in groups, with
+the tables each group reads and writes. On the Snowflake history in this repository:
+
+```console
+$ qedro init tests/fixtures/snowflake-sql-warehouse
+  wrote qedro.yaml  13 jobs in 13 groups, with nothing answered
+
+  Fill in the controller, and a purpose and legal basis for each group, then:
+    qedro ropa tests/fixtures/snowflake-sql-warehouse --config qedro.yaml
+```
+
+Everything a person has to answer is blank in it, and the record says so until somebody
+does. [The first hour](#the-first-hour) takes it from there. If `dbt-ol` already sends
+events for part of the work, pass them to `warehouse-lineage` with `--reported` and put
+them in the same directory, so that nothing is counted twice.
 
 ## Where your events are, and how qedro reads them
 
@@ -80,7 +202,7 @@ Hive metastore keep the workspace host in their name.
 | OpenMetadata | Its OpenLineage connector reads events from a Kafka topic or from AWS Kinesis, and its HTTP endpoint, `/api/v1/openlineage/lineage`, takes them straight from an emitter. If the connector reads a Kafka topic, pass that topic as in the row above: qedro reads the same events as they were sent, and OpenMetadata's position on the topic does not move. If your emitters post to the HTTP endpoint, or the connector reads Kinesis, which qedro does not read, keep a copy as below. OpenMetadata turns each event into lineage edges between its own entities and documents no way to give the event back |
 | Google Dataplex, DataHub, Microsoft Purview | Keep a copy as below. These turn events into their own model and cannot give them back as they were sent; Dataplex also drops custom facets and keeps 30 days |
 | Amazon DataZone / SageMaker Unified Studio | Keep a copy as below. DataZone can return the events it received, and a reader for it is a candidate once it is known whether custom facets survive |
-| Nowhere yet | Switch OpenLineage on in your orchestrator with the file transport below, and come back in two weeks |
+| Nowhere yet | Start from [your warehouse's history](#a-first-record-the-same-day-from-your-warehouses-history), if the work runs in Snowflake, Databricks or BigQuery. For everything else, switch OpenLineage on in your orchestrator with the file transport below, and come back in two weeks |
 
 [compatibility.md](compatibility.md) has the sources for each of these.
 
@@ -215,8 +337,18 @@ $ qedro ropa ./events
 Expect every activity to say it has no purpose and no legal basis. That is accurate:
 lineage records what ran, and none of the standard integrations emits why. The next step
 is a `qedro.yaml` naming the controller, your domains, and a purpose and legal basis
-for each group of jobs. `qedro demo` writes a commented example, and a first version
-covering the jobs that matter most takes an afternoon. Rules match
+for each group of jobs. Let qedro list the groups:
+
+```console
+$ qedro init ./events
+```
+
+It writes `qedro.yaml` with one entry for each group of jobs, saying in comments what the
+group reads and writes, and leaves the controller and every purpose and legal basis blank.
+It suggests none of them, because a job's name is not evidence of why it runs. That
+leaves the part a data protection officer can answer without knowing the platform, and
+a blank entry stays undeclared in the record. It never changes a file that is already
+there. Rules match
 `namespace/job name` as a pattern, and a job's domain is the last dot-separated part of
 its namespace unless a rule sets `domain:`:
 

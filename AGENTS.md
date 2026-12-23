@@ -142,7 +142,8 @@ What has caught real defects in this repository, rather than general advice:
   (field checks, from `checklists/`), `staleness`
   (`qedro status --against`), `review` (review dates and triggers in `qedro status`,
   from `triggers/`), `rules` (`qedro rules`, what each rule and default in qedro.yaml
-  governs), `pack` (`qedro pack`, a records directory's records for one scope in one
+  governs), `starter` (`qedro init`, a first qedro.yaml with nothing answered), `pack`
+  (`qedro pack`, a records directory's records for one scope in one
   ZIP), `explain`, `render`, `pdf`, `xlsx`, `linked` (the
   Art. 30 record as JSON-LD, laid out by `profiles/`), `sources` (reading
   events), `tagexport` (a catalog's tag export, `--tags`) and `config`.

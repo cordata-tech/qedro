@@ -32,6 +32,7 @@ from . import (
     declared,
     demo,
     deployer,
+    document,
     erasure,
     pack,
     provenance,
@@ -44,6 +45,7 @@ from . import (
     signoff,
     snapshot,
     staleness,
+    starter,
     tablehistory,
     tablemetadata,
     tagexport,
@@ -527,6 +529,52 @@ def _diff(
     # withheld reasons do: the run succeeded and the answer is still conditional.
     for caution in comparison.comparability.cautions():
         print(f"  ! {caution}", file=sys.stderr)
+    return 0
+
+
+def _init(source: str, *, since: datetime | None, until: datetime | None, out: str) -> int:
+    """Write a first qedro.yaml for the jobs in *source*, answering nothing (#105)."""
+    path = Path(out)
+    if path.suffix.lower() not in (".yaml", ".yml"):
+        raise UsageError(f"qedro init writes YAML, so --out should end in .yaml, not {out}")
+    # Somebody's answers may be in it, and one in another format beside it would be
+    # shadowed by the new file rather than overwritten.
+    there = path if path.exists() else document.alongside(path.parent, path.stem)
+    if there is not None:
+        raise UsageError(
+            f"{there} is already there and may hold somebody's answers; "
+            "give --out another name to write a starter file beside it"
+        )
+
+    events, report = read(source, since=since, until=until)
+    words_of = vocabulary.load()
+    record = ropa.build(
+        events,
+        config=config_module.Config(),
+        vocabulary=words_of,
+        report=report,
+        since=since,
+        until=until,
+    )
+    for reason in report.reasons():
+        print(f"  ! {words.plain(reason)}", file=sys.stderr)
+    if not record.activities:
+        print(
+            f"  no job in {source} reads or writes a dataset, so nothing to list", file=sys.stderr
+        )
+        return 1
+
+    found = starter.groups(events, record.activities)
+    with path.open("x", encoding="utf-8") as file:
+        file.write(starter.text(events, record, words_of))
+    jobs, groups = len(record.activities), len(found)
+    print(
+        f"  wrote {out}  {jobs} {words.plural(jobs, 'job', 'jobs')} in "
+        f"{groups} {words.plural(groups, 'group', 'groups')}, with nothing answered\n"
+        "\n"
+        "  Fill in the controller, and a purpose and legal basis for each group, then:\n"
+        f"    qedro ropa {shlex.quote(source)} --config {shlex.quote(out)}"
+    )
     return 0
 
 
@@ -1681,6 +1729,23 @@ def main(argv: list[str] | None = None) -> int:
         "findings grouped by kind and counted, each saying whether it needs re-approval",
     )
 
+    init_cmd = sub.add_parser(
+        "init",
+        help="write a starter qedro.yaml that groups the jobs in your lineage",
+        description=(
+            "Reads the events as qedro ropa does and writes a qedro.yaml with one entry for "
+            "each group of jobs, saying what they read and write. The controller, every "
+            "purpose and every legal basis are left blank, and none is suggested. A file "
+            "that is already there is never changed."
+        ),
+    )
+    init_cmd.add_argument("source", help=SOURCE_HELP)
+    init_cmd.add_argument("--since", type=_instant, help="ignore events before this date")
+    init_cmd.add_argument("--until", type=_instant, help="ignore events after this date")
+    init_cmd.add_argument(
+        "--out", default="qedro.yaml", help="where to write it (default ./qedro.yaml)"
+    )
+
     demo_cmd = sub.add_parser(
         "demo",
         help="write a fictional company's lineage and documents, to run the projections against",
@@ -1967,6 +2032,8 @@ def main(argv: list[str] | None = None) -> int:
                 metadata_paths=args.table_metadata,
                 history_paths=args.table_history,
             )
+        if args.command == "init":
+            return _init(args.source, since=args.since, until=args.until, out=args.out)
         if args.command == "demo":
             return _demo(args.directory)
         if args.command == "sign" and args.field:

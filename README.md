@@ -74,6 +74,11 @@ asserts and one that stands on its own evidence.
 
 ![A 40-second terminal recording: pip installs qedro, qedro demo writes the fictitious company ACME Finanz GmbH, qedro ropa writes the Art. 30 record from the plain lineage with two reasons it is not a proof and from the declaring lineage with the mark, and qedro erasure names the one descendant not written since. It ends on the first pages of the PDFs.](https://raw.githubusercontent.com/cordata-tech/qedro/main/docs/images/demo.gif)
 
+Against your own lineage, `qedro init ./events` writes a first `qedro.yaml` that lists
+your jobs in groups and leaves every purpose and legal basis for a person to fill in.
+[docs/pilot.md](docs/pilot.md) starts from the query history Snowflake, Databricks or
+BigQuery already keeps, if nothing of yours emits OpenLineage yet.
+
 To see it read events that real emitters sent, [qedro-lab](https://github.com/cordata-tech/qedro-lab)
 runs Airflow, dbt and other emitters in Docker Compose and delivers every event to each
 place qedro reads from. The console demo linked above shows one day of the lab's records.

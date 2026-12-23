@@ -6,6 +6,18 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
+## Unreleased
+
+- `qedro init <source>` writes a first `qedro.yaml` from the events: one entry for each
+  group of jobs, saying what the group reads and writes, with the controller and every
+  purpose and legal basis left blank (#105). It suggests no answers, a record built with
+  the untouched file claims what one built without it does, and a file that is already
+  there is never changed.
+- `docs/pilot.md` starts from the history Snowflake, Databricks and BigQuery keep, so a
+  team that emits no OpenLineage can have a first record the same day rather than in two
+  weeks (#106). It has an export query for each, the permission it needs, and what the
+  result leaves out.
+
 ## 0.58.1 — 2026-12-23
 
 A fix for records that could change although their events had not. Most records are the
