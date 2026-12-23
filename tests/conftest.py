@@ -4,8 +4,15 @@ import threading
 from http.server import ThreadingHTTPServer
 
 import pytest
+from hypothesis import settings
 
 from .lineage_api import handler
+
+# Hypothesis's own profile for CI, on every machine: the examples are the same in every
+# run, so a failure in CI is the same failure on a laptop, and neither the deadline nor
+# the check for slow generation can fail a slow runner. To search with new random
+# examples, run pytest with `--hypothesis-profile=default`.
+settings.load_profile("ci")
 
 
 @pytest.fixture

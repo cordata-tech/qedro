@@ -11,10 +11,12 @@ import random
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from qedro import config, deployer, erasure, provenance, quality, render, ropa, vocabulary
 from qedro.events import parse_event
-from qedro.sources import in_order, read_dir
+from qedro.sources import ReadReport, count_once, in_order, read_dir
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DEMO = Path(__file__).parent.parent / "demo" / "lineage"
@@ -180,3 +182,84 @@ def test_two_models_run_at_one_instant_leave_one_latest_run():
     one, other = (records(e, ["wh/y"])["deployer"] for e in (events, events[::-1]))
     assert len(one.use_cases) == 1
     assert render.json(one) == render.json(other)
+
+
+#: Few enough times that events often share one. In each set the first two are one
+#: instant, and the last two place an event nowhere: one missing, one unreadable.
+#: The sets are kept apart because `ropa.build` raises a TypeError on a read that mixes
+#: times with and without an offset, whatever order it is read in.
+WITH_OFFSET = (
+    "2026-03-01T10:00:00Z",
+    "2026-03-01T12:00:00+02:00",
+    "2026-03-01T10:30:00Z",
+    "2026-03-01T13:00:00+02:00",
+    None,
+    "yesterday",
+)
+NAIVE = (
+    "2026-03-01T10:00:00",
+    "2026-03-01T10:00:00.000",
+    "2026-03-01T10:30:00",
+    "2026-03-01T11:00:00",
+    None,
+    "yesterday",
+)
+
+
+@st.composite
+def raw_events(draw, times):
+    """One event as an emitter sends it, from values few enough that events disagree."""
+
+    def maybe(name, facet):
+        return {name: facet} if draw(st.booleans()) else {}
+
+    def tags():
+        value = draw(st.sampled_from(["contact", "financial"]))
+        return {"tags": [{"key": "data_category", "value": value, "source": "USER"}]}
+
+    def datasets():
+        names = draw(st.lists(st.sampled_from(["orders", "customers"]), unique=True))
+        return [{"namespace": "wh", "name": n, "facets": maybe("tags", tags())} for n in names]
+
+    declared = {
+        "purpose": draw(st.sampled_from(["invoicing", "fraud-detection"])),
+        "legal_basis": draw(st.sampled_from(["contract", "legitimate-interest"])),
+    }
+    raw = {
+        "eventType": draw(st.sampled_from(["START", "RUNNING", "COMPLETE", "FAIL"])),
+        "run": draw(st.sampled_from([{"runId": "r1"}, {"runId": "r2"}, {}])),
+        "job": {
+            "namespace": "acme.crm",
+            "name": draw(st.sampled_from(["load", "score"])),
+            "facets": maybe("processing", declared),
+        },
+        "inputs": datasets(),
+        "outputs": datasets(),
+    }
+    at = draw(st.sampled_from(times))
+    return raw if at is None else {**raw, "eventTime": at}
+
+
+@st.composite
+def reads(draw):
+    """The same raw events in two orders."""
+    times = draw(st.sampled_from([WITH_OFFSET, NAIVE]))
+    events = draw(st.lists(raw_events(times), min_size=2, max_size=6))
+    return events, draw(st.permutations(events))
+
+
+def art_30_record(raws):
+    """The Art. 30 record of *raws* read in the order given, in every text format."""
+    events, report = count_once([parse_event(raw) for raw in raws], ReadReport(origin="lineage"))
+    record = ropa.build(events, config=CONFIG, vocabulary=vocabulary.load(), report=report)
+    return {
+        fmt: write(record)
+        for fmt, write in render.FORMATS.items()
+        if render.supports(fmt, type(record)) and not render.is_binary(fmt)
+    }
+
+
+@given(reads())
+def test_any_events_give_the_same_art_30_record_in_any_order(read):
+    one, other = (art_30_record(order) for order in read)
+    assert one == other
