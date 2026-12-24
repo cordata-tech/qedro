@@ -140,9 +140,71 @@ class TestWhatTheReadCouldNotUse:
             f.write("not json\n")
         out = tmp_path / "load.xlsx"
         assert main(["events", str(path), "--for", "acme/load", "--out", str(out)]) == 0
-        said = load_workbook(out)["Runs"]["A3"].value
-        assert said.startswith("The read was not complete: 1 records were not usable")
-        assert "the source gave no time zone for 1 event time" in said
+        sheet = load_workbook(out)["Runs"]
+        assert sheet["A3"].value == (
+            "The read was not complete: 1 records were not usable OpenLineage events; "
+            "the source gave no time zone for 1 event time, so qedro assumed UTC for it"
+        )
+
+
+class TestWhatTheWorkbookHolds:
+    """Every cell of the two sheets, which is what the auditor reads."""
+
+    def exported(self, tmp_path, *events):
+        path = source(tmp_path, *events)
+        out = tmp_path / "load.xlsx"
+        assert main(["events", str(path), "--for", "acme/load", "--out", str(out)]) == 0
+        return path, load_workbook(out)
+
+    def test_its_title_heading_runs_and_events(self, tmp_path):
+        parent = {"job": {"namespace": "acme", "name": "nightly"}, "run": {"runId": "p1"}}
+        first = event("acme", "load", "r1", "START")
+        first["run"]["facets"] = {"parent": parent}
+        first["inputs"] = [{"namespace": "wh", "name": n} for n in ("a", "b")]
+        first["outputs"] = [{"namespace": "wh", "name": n} for n in ("c", "d")]
+        second = event("acme", "load", "r1", time="2026-12-01T05:00:00Z")
+        third = event("acme", "load", "r2", "RUNNING", "2026-12-02T04:00:00Z")
+        path, book = self.exported(tmp_path, first, second, third)
+
+        assert book.properties.title == "Events of acme/load"
+        for sheet in book:
+            assert sheet["A1"].value == "Events of acme/load"
+            assert (sheet["A1"].font.b, sheet["A1"].font.sz) == (True, 14)
+            assert sheet["A2"].value == f"Read from {path}, all events available from the source"
+            assert sheet["A4"].value == (
+                "Only this job's own events. The run that started each run is named, and its "
+                "events are exported by asking for its job."
+            )
+        ran = list(book["Runs"].iter_rows(min_row=7, values_only=True))
+        one, two = "2026-12-01T04:00:00+00:00", "2026-12-01T05:00:00+00:00"
+        next_day = "2026-12-02T04:00:00+00:00"
+        assert ran == [
+            ("r1", one, two, "complete", 2, "acme/nightly (p1)"),
+            ("r2", next_day, next_day, "no end event read", 1, None),
+        ]
+        rows = list(book["Events"].iter_rows(min_row=7, values_only=True))
+        by = "https://example.com/test"
+        assert rows == [
+            (one, "START", "r1", "wh/a\nwh/b", "wh/c\nwh/d", by),
+            (two, "COMPLETE", "r1", None, "wh/acme.load", by),
+            (next_day, "RUNNING", "r2", None, "wh/acme.load", by),
+        ]
+        for row in book["Runs"].iter_rows(min_row=7):
+            assert {c.alignment.vertical for c in row} == {"top"}
+        for row in book["Events"].iter_rows(min_row=7):
+            assert {c.alignment.vertical for c in row} == {"top"}
+            assert [bool(c.alignment.wrap_text) for c in row] == [False] * 3 + [True] * 2 + [False]
+
+    @pytest.mark.parametrize(
+        ("time", "marked"),
+        [("2026-12-01T04:00:00Z", False), ("2026-12-01T04:00:00", True)],
+        ids=["nothing to say", "a time zone assumed"],
+    )
+    def test_the_read_line_is_highlighted_where_it_gives_a_reason(self, time, marked, tmp_path):
+        _, book = self.exported(tmp_path, event("acme", "load", "r1", time=time))
+        for sheet in book:
+            assert bool(sheet["A3"].font.b) is marked
+            assert (sheet["A3"].fill.fgColor.rgb == "FFFDF0D5") is marked
 
 
 class TestRefused:
