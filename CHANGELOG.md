@@ -8,18 +8,6 @@ before `1.0`.
 
 ## Unreleased
 
-- **Security:** a name or value that starts with `=` is now text in every Excel file
-  qedro writes. Until now it was stored as a formula, so a lineage event could put a
-  formula of its choice into a workbook, and the program that opened the file could show
-  the formula's result in place of what the event said. It affected the Art. 30 record,
-  the deployer view, the assertion history, the provenance chain, the erasure record,
-  `qedro diff` and `qedro events --for`, with `--format xlsx` or an `--out` ending in
-  `.xlsx`, and texts from `qedro.yaml` and the other documents you write as well as from
-  events. A value that spells an Excel error, such as `#N/A`, is text now too. The text is
-  unchanged, and a workbook without such a value is the same file as before. Workbooks
-  written by an earlier version keep their formulas, so write again any whose events you
-  do not control, and make again any pack that holds one; the other formats, and
-  approvals, are not affected.
 - `qedro init <source>` writes a first `qedro.yaml` from the events: one entry for each
   group of jobs, saying what the group reads and writes, with the controller and every
   purpose and legal basis left blank (#105). It suggests no answers, a record built with
@@ -56,6 +44,25 @@ before `1.0`.
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself
   installs nothing new.
+
+## 0.58.2 — 2026-12-24
+
+A security fix for the Excel files, and nothing else. What a record says, its approvals and
+the other formats are the same as in 0.58.1. Updating does not repair Excel files that an
+earlier version wrote; the entry says which to write again.
+
+- **Security:** a name or value that starts with `=` is now text in every Excel file
+  qedro writes. Until now it was stored as a formula, so a lineage event could put a
+  formula of its choice into a workbook, and the program that opened the file could show
+  the formula's result in place of what the event said. It affected the Art. 30 record,
+  the deployer view, the assertion history, the provenance chain, the erasure record,
+  `qedro diff` and `qedro events --for`, with `--format xlsx` or an `--out` ending in
+  `.xlsx`, and texts from `qedro.yaml` and the other documents you write as well as from
+  events. A value that spells an Excel error, such as `#N/A`, is text now too. The text is
+  unchanged, and a workbook without such a value is the same file as before. Workbooks
+  written by an earlier version keep their formulas, so write again any whose events you
+  do not control, and make again any pack that holds one; the other formats, and
+  approvals, are not affected.
 
 ## 0.58.1 — 2026-12-23
 
