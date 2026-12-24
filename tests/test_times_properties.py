@@ -8,6 +8,8 @@ nor the computer's own time zone changes a byte of any projection.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import time
@@ -18,6 +20,7 @@ from pathlib import Path
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from openpyxl import load_workbook
 
 from qedro import (
     checks,
@@ -377,3 +380,155 @@ def test_one_instant_written_two_ways_gives_the_same_record_in_either_order():
     ]
     one, other = (every_format(build_all(order)[0]) for order in (events, events[::-1]))
     assert one == other
+
+
+# -- one instant in two spellings -------------------------------------------
+
+#: Instants half an hour before midnight, so that a spelling ahead of UTC names the next
+#: day. So few that events often share one, and far enough apart at the end that a daily
+#: schedule finds a gap and prints the start of a run.
+INSTANTS = [
+    datetime(2026, 3, 8, 23, 30),
+    datetime(2026, 3, 9, 23, 30),
+    datetime(2026, 3, 29, 23, 30),
+]
+
+
+def spelled(at, zone):
+    """The instant *at* in UTC, written in *zone*."""
+    if zone in ("", "Z"):
+        return at.isoformat() + zone
+    hours = int(zone[:3])
+    return (at + timedelta(hours=hours)).isoformat() + zone
+
+
+@st.composite
+def tied_times(draw):
+    zone = draw(st.sampled_from(["", "Z", "+00:00", "+02:00", "-05:00"]))
+    return spelled(draw(st.sampled_from(INSTANTS)), zone)
+
+
+@st.composite
+def tied_events(draw):
+    """One event whose instant others share, with what tells two runs apart: the run
+    that started it and the commit it ran at, each there or missing, and either of two
+    timetables."""
+    raw = draw(raw_events(st.none() | tied_times()))
+    if "airflow" in raw["run"]["facets"]:
+        timetable = draw(st.sampled_from(["@daily", "@hourly"]))
+        raw["run"]["facets"]["airflow"]["dag"]["timetable_summary"] = timetable
+    parent = draw(st.sampled_from([None, "p1", "p2"]))
+    if parent:
+        raw["run"]["facets"]["parent"] = {
+            "job": {"namespace": "acme.crm", "name": "nightly"},
+            "run": {"runId": parent},
+        }
+    commit = draw(st.sampled_from([None, "a" * 40, "b" * 40]))
+    if commit:
+        raw["job"]["facets"]["sourceCodeLocation"] = {"type": "git", "version": commit}
+    return raw
+
+
+def tied(*, min_size=2, max_size=5):
+    return st.lists(tied_events(), min_size=min_size, max_size=max_size)
+
+
+def shuffled(raws, random):
+    other = list(raws)
+    random.shuffle(other)
+    return other
+
+
+def lineage_in(directory, raws):
+    directory.mkdir(exist_ok=True)
+    lines = "".join(json.dumps(r) + "\n" for r in raws)
+    (directory / "events.ndjson").write_text(lines, encoding="utf-8")
+    return directory
+
+
+@settings(deadline=None, max_examples=60)
+@given(tied(), st.randoms(use_true_random=False))
+def test_events_of_one_instant_give_every_projection_the_same_bytes_in_any_order(raws, random):
+    one = every_format(build_all(raws)[0])
+    for other in (raws[::-1], shuffled(raws, random)):
+        assert every_format(build_all(other)[0]) == one
+
+
+@pytest.mark.parametrize("form", ["listed", "load.ndjson", "load.xlsx"])
+@settings(deadline=None, max_examples=60)
+@given(tied(), st.randoms(use_true_random=False))
+def test_the_runs_listed_behind_a_job_do_not_depend_on_the_read_order(form, raws, random):
+    """`qedro events --for`: what it prints and what it writes."""
+    job = f"acme.crm/{raws[0]['job']['name']}"
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        made = []
+        for order in (raws, raws[::-1], shuffled(raws, random)):
+            source, out = lineage_in(root / "lineage", order), root / form
+            to = [] if form == "listed" else ["--out", str(out)]
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                assert main(["events", str(source), "--for", job, *to]) == 0
+            made.append((said.getvalue(), out.read_bytes() if to else b""))
+    assert made[1] == made[0]
+    assert made[2] == made[0]
+
+
+@settings(deadline=None, max_examples=150)
+@given(tied(min_size=1, max_size=3), tied(min_size=1), st.randoms(use_true_random=False))
+def test_the_causes_of_a_change_do_not_depend_on_the_read_order(before, later, random):
+    """`qedro status --against`, on the record signed before the later events."""
+    signed = payloads(build_all(before)[0])["ropa"]
+    raws = before + later
+    causes = []
+    for order in (raws, raws[::-1], shuffled(raws, random)):
+        made, events, _ = build_all(order)
+        checked = staleness.check(
+            signed,
+            payloads(made)["ropa"],
+            origin="signed",
+            attributor=Attributor(made["ropa"], events),
+        )
+        causes.append(checked.activities)
+    assert causes[1] == causes[0]
+    assert causes[2] == causes[0]
+
+
+@pytest.mark.parametrize("sheet", ["Runs", "Events"])
+@settings(deadline=None, max_examples=40)
+@given(
+    naive=st.booleans(),
+    bad=st.booleans(),
+    copied=st.booleans(),
+    conflicting=st.booleans(),
+    unreadable=st.booleans(),
+)
+def test_the_workbook_calls_a_read_incomplete_only_where_records_are_lost_or_in_conflict(
+    sheet, naive, bad, copied, conflicting, unreadable
+):
+    """An assumed time zone is said beside it, and a copy set aside is not."""
+    first = {**NOTHING_TO_LIST, "eventTime": spelled(INSTANTS[0], "" if naive else "Z")}
+    records = [first]
+    if copied:
+        records.append(first)
+    if conflicting:
+        records.append({**first, "producer": "another"})
+    lines = [json.dumps(r) for r in records] + (["not json"] if bad else [])
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        lineage = root / "lineage"
+        lineage.mkdir()
+        (lineage / "events.ndjson").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if unreadable:
+            (lineage / "broken.json").write_text("{", encoding="utf-8")
+        out = root / "load.xlsx"
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert main(["events", str(lineage), "--for", "acme.crm/load", "--out", str(out)]) == 0
+        said = load_workbook(out)[sheet]["A3"].value
+
+    lost = bad or conflicting or unreadable
+    assert said.startswith("The read was not complete: ") == lost
+    assert said.startswith("The read used every record it found.") == (not lost)
+    zone = "he source gave no time zone for"
+    assert (zone in said) == naive
+    if not lost and not naive:
+        assert said == "The read used every record it found."
