@@ -6,7 +6,11 @@ Notable changes, in the words of somebody deciding whether to upgrade.
 output formats and the `qedro.yaml` schema are the parts most likely to move
 before `1.0`.
 
-## Unreleased
+## 0.58.2 — 2026-12-24
+
+A security fix for the Excel files, and nothing else. What a record says, its approvals and
+the other formats are the same as in 0.58.1. Updating does not repair Excel files that an
+earlier version wrote; the entry says which to write again.
 
 - **Security:** a name or value that starts with `=` is now text in every Excel file
   qedro writes. Until now it was stored as a formula, so a lineage event could put a
