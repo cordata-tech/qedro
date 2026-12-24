@@ -25,8 +25,8 @@ before `1.0`.
   UTC, and `scope.read` in the JSON has the count as `times_without_zone`, zero included.
   A record built from one or more of them no longer earns the mark, because the time zone
   is qedro's assumption, so an approval of such a record is needed again. Records whose
-  event times all have a time zone change only by the new field, except for the tie
-  described below, and no approval of them reopens.
+  event times all have a time zone change only by the new field, except for what the check
+  that a job ran on schedule says, described below, and no approval of them reopens.
 - `qedro diff`, `qedro status --against` and the check that a job ran on schedule no longer
   stop with an error when the record's window was given without a time zone, as with
   `--since 2026-01-01` (#111). It is read as UTC there, as it already was when choosing
@@ -36,8 +36,10 @@ before `1.0`.
   a change, and the order and the times of what `qedro events --for` lists. They could
   differ where two events of one job have the same time, for example when one is written
   with `Z` and the other with `+02:00`, and an Art. 30 record with such a tie can now name
-  the other spelling in that check. No approval reopens, because a sign-off covers none of
-  the three.
+  the other spelling in that check. Where the runs of one job name different timetables,
+  the check now uses the latest by time and not the last one read, so its result can
+  change, from fail to pass or the other way. No approval reopens, because a sign-off
+  covers none of the three.
 - For contributors: the `dev` extra now installs Hypothesis and mutmut (#109), and
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself

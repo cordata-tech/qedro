@@ -117,7 +117,9 @@ class TestTheWindow:
         return results(record, "acme/load")["window"]
 
     def test_a_daily_job_that_ran_every_day_passes(self, tmp_path):
-        assert self.window(tmp_path, range(7)).outcome == checks.PASS
+        result = self.window(tmp_path, range(7))
+        assert result.outcome == checks.PASS
+        assert result.found == "runs @daily, with no gap longer than that in the window"
 
     def test_a_missed_day_fails_and_names_the_gap(self, tmp_path):
         result = self.window(tmp_path, [0, 1, 2, 5, 6])
