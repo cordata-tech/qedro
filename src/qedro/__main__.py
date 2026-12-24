@@ -275,7 +275,7 @@ def _ropa(
     events, report = read(source, since=since, until=until)
     record = loaded.build(events, report, since=since, until=until)
 
-    if not record.activities and not report.clean:
+    if not record.activities and not report.whole:
         # Nothing projected and something wrong reading: a failure, not an
         # empty record that looks like an answer.
         for reason in report.reasons():
@@ -323,7 +323,7 @@ def _quality(
         domains=domains,
     )
 
-    if not record.datasets and not record.unchecked and not report.clean:
+    if not record.datasets and not record.unchecked and not report.whole:
         for reason in report.reasons():
             print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1
@@ -875,7 +875,7 @@ def _rules(
     held = _held(records_dir, settings) if records_dir else None
     events, report = read(source, since=since, until=until)
     record = loaded.build(events, report, since=since, until=until)
-    if not record.activities and not report.clean:
+    if not record.activities and not report.whole:
         for reason in report.reasons():
             print(f"  {words.plain(reason)}", file=sys.stderr)
         return 1

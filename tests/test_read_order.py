@@ -193,30 +193,23 @@ def test_two_models_run_at_one_instant_leave_one_latest_run():
     assert render.json(one) == render.json(other)
 
 
-#: Few enough times that events often share one. In each set the first two are one
-#: instant, and the last two place an event nowhere: one missing, one unreadable.
-#: The sets are kept apart because `ropa.build` raises a TypeError on a read that mixes
-#: times with and without an offset, whatever order it is read in.
-WITH_OFFSET = (
+#: Few enough times that events often share one, with and without a time zone in one
+#: read (#111). The first three are one instant, as are the next two, and the last two
+#: place an event nowhere: one missing, one unreadable.
+TIMES = (
     "2026-03-01T10:00:00Z",
     "2026-03-01T12:00:00+02:00",
-    "2026-03-01T10:30:00Z",
-    "2026-03-01T13:00:00+02:00",
-    None,
-    "yesterday",
-)
-NAIVE = (
     "2026-03-01T10:00:00",
-    "2026-03-01T10:00:00.000",
+    "2026-03-01T10:30:00Z",
     "2026-03-01T10:30:00",
-    "2026-03-01T11:00:00",
+    "2026-03-01T13:00:00+02:00",
     None,
     "yesterday",
 )
 
 
 @st.composite
-def raw_events(draw, times):
+def raw_events(draw):
     """One event as an emitter sends it, from values few enough that events disagree."""
 
     def maybe(name, facet):
@@ -245,7 +238,7 @@ def raw_events(draw, times):
         "inputs": datasets(),
         "outputs": datasets(),
     }
-    at = draw(st.sampled_from(times))
+    at = draw(st.sampled_from(TIMES))
     return raw if at is None else {**raw, "eventTime": at}
 
 
@@ -262,8 +255,7 @@ def in_two_orders(draw, events):
 @st.composite
 def reads(draw):
     """The same raw events in two orders."""
-    times = draw(st.sampled_from([WITH_OFFSET, NAIVE]))
-    return draw(in_two_orders(draw(st.lists(raw_events(times), min_size=2, max_size=6))))
+    return draw(in_two_orders(draw(st.lists(raw_events(), min_size=2, max_size=6))))
 
 
 #: Every purpose with every legal basis, so that two of them differ in one or in both.
@@ -277,9 +269,9 @@ DECLARATIONS = [
 @st.composite
 def disagreeing_runs(draw):
     """One job's events in two orders, where at least two runs declare different things."""
-    # At most two times and two stages, so that events of one run are often tied.
-    times = st.sampled_from(draw(st.sampled_from([WITH_OFFSET, NAIVE])))
-    times = st.sampled_from(draw(st.lists(times, min_size=1, max_size=2)))
+    # At most two times, and only event types that end a run, so that events of one run
+    # are often tied.
+    times = st.sampled_from(draw(st.lists(st.sampled_from(TIMES), min_size=1, max_size=2)))
     declared = st.sampled_from(DECLARATIONS)
     one, other = draw(st.lists(declared, min_size=2, max_size=2, unique_by=str))
     more = st.tuples(st.sampled_from(["r1", "r2", "r3"]), st.none() | declared)

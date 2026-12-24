@@ -37,6 +37,7 @@ from .config import SYSTEM, Stated
 from .events import Event
 from .provenance import _code
 from .ropa import FACET, Activity, Provenance, Record
+from .sources import utc
 
 EMITTED = "emitted"
 MAPPING = "mapping"
@@ -137,7 +138,8 @@ class Context:
     """One fresh run's events, split at the boundary where the signed record ends."""
 
     def __init__(self, events: Iterable[Event], boundary: datetime | None) -> None:
-        self.boundary = boundary
+        # The end of the signed record's window, which can be stated without a zone (#111).
+        self.boundary = utc(boundary) if boundary is not None else None
         by_job: dict[str, list[Event]] = {}
         writers: dict[str, list[Event]] = {}
         for event in events:

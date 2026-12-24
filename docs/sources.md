@@ -67,4 +67,16 @@ $ qedro events ./lineage
   ! 2 records were not usable OpenLineage events
 ```
 
+An event time that names no time zone, such as `2026-03-08T02:30:00`, is read as UTC.
+OpenLineage asks for a time zone, and a source that leaves it out has not said when the
+run happened, so the tombstone is withheld with the number of times qedro read this way:
+
+```console
+  ! the source gave no time zone for 3 event times, so qedro assumed UTC for them
+```
+
+Every record built from them says the same in its scope statement, and its JSON has the
+count as `scope.read.times_without_zone`. If the source meant another time zone, the fix
+is in the emitter or the export that wrote the events.
+
 Use `--no-symbol`, or `QEDRO_NO_SYMBOL=1`, where U+220E has no glyph.

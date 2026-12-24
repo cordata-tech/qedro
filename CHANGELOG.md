@@ -17,6 +17,20 @@ before `1.0`.
   team that emits no OpenLineage can have a first record the same day rather than in two
   weeks (#106). It has an export query for each, the permission it needs, and what the
   result leaves out.
+- An event time without a time zone is read as UTC, and the record says so (#111).
+  OpenLineage asks for a time zone and some sources leave it out. One such time beside
+  times that had a zone stopped every record with an error, and where none had one the
+  Art. 30 record could take its purpose from a different run depending on the time zone of
+  the computer that built it. The scope statement now says how many times were read as
+  UTC, and `scope.read` in the JSON has the count as `times_without_zone`, zero included.
+  A record built from one or more of them no longer earns the mark, because the time zone
+  is qedro's assumption, so an approval of such a record is needed again. Records whose
+  event times all have a time zone change only by the new field, and no approval of them
+  reopens.
+- `qedro diff`, `qedro status --against` and the check that a job ran on schedule no longer
+  stop with an error when the record's window was given without a time zone, as with
+  `--since 2026-01-01` (#111). It is read as UTC there, as it already was when choosing
+  the events.
 - For contributors: the `dev` extra now installs Hypothesis and mutmut (#109), and
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself
