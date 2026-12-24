@@ -128,7 +128,10 @@ def _saved(book: Any) -> bytes:
     Each part's XML is put in one form as well (#103). openpyxl writes it with lxml
     where something else has installed that, and with the standard library otherwise,
     and the two spell the same document differently.
+
+    Every workbook is saved here, so this is also where its text is made text.
     """
+    _text_as_text(book)
     buffer = BytesIO()
     book.save(buffer)
     properties = book.properties.to_tree()
@@ -150,6 +153,30 @@ def _saved(book: Any) -> bytes:
                 part = _one_form(part)
             fixed.writestr(info, part)
     return out.getvalue()
+
+
+def _text_as_text(book: Any) -> None:
+    """Store every string in *book* as text, whatever it starts with.
+
+    openpyxl decides a cell's type from its string: one that starts with `=` becomes a
+    formula, and one that spells an Excel error, such as `#N/A`, becomes that error.
+    Names and values from events and from the user's documents go into these cells, and a
+    formula shows the reader its result instead of what was said. qedro writes no
+    formula of its own, so none is left alone here.
+
+    A cell that starts with `=` also gets `quotePrefix`, the style Excel gives a text
+    typed after an apostrophe, which is meant to keep it text when somebody edits the
+    cell. The string itself is not changed. Only those cells get it: the rest keep their
+    style, and a workbook without such a text is the file it was.
+    """
+    for sheet in book.worksheets:
+        # `iter_rows` would create the empty cells between these, and write them.
+        for cell in sheet._cells.values():
+            if not isinstance(cell.value, str):
+                continue
+            if cell.data_type == "f":
+                cell.quotePrefix = True
+            cell.data_type = "s"
 
 
 def _one_form(part: bytes) -> bytes:
