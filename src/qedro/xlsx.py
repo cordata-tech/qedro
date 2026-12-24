@@ -1436,11 +1436,12 @@ EVENT_COLUMNS: tuple[tuple[str, int], ...] = (
 
 
 def events_workbook(
-    job: str, events: Any, *, source: str, window: str, reasons: tuple[str, ...]
+    job: str, events: Any, *, source: str, window: str, reasons: tuple[str, ...], whole: bool
 ) -> bytes:
     """One job's runs and events as ``.xlsx`` bytes, for an auditor who asks to see
     the runs behind an activity. A sheet of runs, then a sheet of every event, each
-    sortable; what the read could not use is stated above both."""
+    sortable; what the read could not use, or assumed, is stated above both. *whole* is
+    :attr:`ReadReport.whole`: whether the read got everything, whatever its reasons."""
     from .runs import runs
 
     book = Workbook()
@@ -1450,7 +1451,7 @@ def events_workbook(
     listed = runs(events)
     first = book.active
     first.title = "Runs"
-    _events_heading(first, job, source=source, window=window, reasons=reasons)
+    _events_heading(first, job, source=source, window=window, reasons=reasons, whole=whole)
     _header(first, RUN_COLUMNS, row=HEADER_ROW)
     for offset, run in enumerate(listed):
         values = (
@@ -1466,7 +1467,7 @@ def events_workbook(
     _filters(first, RUN_COLUMNS, len(listed))
 
     sheet = book.create_sheet("Events")
-    _events_heading(sheet, job, source=source, window=window, reasons=reasons)
+    _events_heading(sheet, job, source=source, window=window, reasons=reasons, whole=whole)
     _header(sheet, EVENT_COLUMNS, row=HEADER_ROW)
     for offset, event in enumerate(events):
         values = (
@@ -1486,17 +1487,22 @@ def events_workbook(
 
 
 def _events_heading(
-    sheet: Any, job: str, *, source: str, window: str, reasons: tuple[str, ...]
+    sheet: Any, job: str, *, source: str, window: str, reasons: tuple[str, ...], whole: bool
 ) -> None:
     sheet["A1"] = f"Events of {job}"
     sheet["A1"].font = TITLE
     sheet["A2"] = f"Read from {source}, {window}"
-    if reasons:
-        sheet["A3"] = "The read was not complete: " + "; ".join(map(words.plain, reasons))
-        sheet["A3"].font = STRONG
-        sheet["A3"].fill = ASSERTED_FILL
+    said = "; ".join(map(words.plain, reasons))
+    if not whole:
+        sheet["A3"] = f"The read was not complete: {said}"
+    elif said:
+        # A time read as UTC is a reason, and nothing is missing because of it (#111).
+        sheet["A3"] = f"The read used every record it found. {said[0].upper()}{said[1:]}"
     else:
         sheet["A3"] = "The read used every record it found."
+    if said:
+        sheet["A3"].font = STRONG
+        sheet["A3"].fill = ASSERTED_FILL
     sheet["A4"] = (
         "Only this job's own events. The run that started each run is named, and its "
         "events are exported by asking for its job."

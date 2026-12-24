@@ -114,9 +114,23 @@ class ReadReport:
     #: the time of the oldest event it still held. The window is then not fully
     #: covered, which is a reason, as a truncated read is (#59).
     retained_from: datetime | None = None
+    #: Events whose time named no time zone and was read as UTC, among those counted in
+    #: `events`. The zone is qedro's assumption and not something the source emitted, so
+    #: one of them is a reason (#111).
+    times_without_zone: int = 0
 
     @property
     def clean(self) -> bool:
+        """Whether the read gives no reason to withhold the mark."""
+        return self.whole and not self.times_without_zone
+
+    @property
+    def whole(self) -> bool:
+        """Whether the read got everything, each event in one version.
+
+        What a command asks before it takes an empty record for a failed read. A time
+        read as UTC withholds the mark, and nothing is missing because of it.
+        """
         return (
             not self.skipped_records
             and not self.unreadable
@@ -151,6 +165,12 @@ class ReadReport:
                 "with another record but differ in content, so the source holds two "
                 "versions of one event and both were kept"
             )
+        if self.times_without_zone:
+            n = self.times_without_zone
+            out.append(
+                f"the source gave no time zone for {words.count(n, 'event time')}, "
+                f"so qedro assumed UTC for {words.plural(n, 'it', 'them')}"
+            )
         return out
 
 
@@ -184,6 +204,8 @@ class ReadFacts:
     #: For a Kafka topic whose retention deleted the start of the window, the time of
     #: the oldest event it still held (#59); otherwise None.
     retained_from: datetime | None
+    #: Events whose time named no time zone and was read as UTC (#111).
+    times_without_zone: int
     #: Each domain in scope with the events its activities produced, a declared domain
     #: that produced none included at zero. An orchestration parent's events are not
     #: counted, as it is not an activity (#8). Only the Art. 30 record fills it.
@@ -227,6 +249,7 @@ def read_facts(
         earliest=min(times) if times else None,
         latest=max(times) if times else None,
         retained_from=report.retained_from,
+        times_without_zone=report.times_without_zone,
         domains=tuple(sorted((domains or {}).items())),
     )
 
@@ -259,8 +282,10 @@ def _unreadable(entry: str) -> str:
 def utc(value: datetime) -> datetime:
     """Naive timestamps are read as UTC.
 
-    Emitters disagree about the suffix, and refusing to compare is worse than
-    making the one assumption every lineage backend already makes.
+    For a time a person typed, such as `--since 2026-03-01`, and for one stated in a
+    record written before #111: refusing to compare is worse than making the one
+    assumption every lineage backend already makes. An event's own time has its zone
+    from :func:`~qedro.events.parse_event`.
     """
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
@@ -866,6 +891,9 @@ def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], Re
     run sends as many RUNNING and OTHER events as it likes, each reporting a part of
     it, and two can share a millisecond. openlineage-spark on Databricks sent two,
     one from the Spark job starting and one from the SQL execution (#69).
+
+    The times read as UTC are counted here too, over the events kept, so that the
+    count and :attr:`ReadReport.events` are about the same events (#111).
     """
     versions: dict[tuple[str, str, str, datetime | None], list[Mapping[str, Any]]] = {}
     kept: list[Event] = []
@@ -880,6 +908,7 @@ def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], Re
         seen.append(event.raw)
         kept.append(event)
     report.events = len(kept)
+    report.times_without_zone = sum(e.zone_assumed for e in kept)
     return kept, report
 
 

@@ -47,8 +47,8 @@ class Scope:
     #: rather than withholding the mark, as `passed_over` is: the record counts each
     #: event once, and the reader learns the source held copies (#58).
     duplicates: int = 0
-    #: What the read found, for the JSON's `scope.read` (#57). Not a row of the
-    #: statement: every count the statement needs is in the fields above already.
+    #: What the read found, for the JSON's `scope.read` (#57). The statement takes the
+    #: times read as UTC from it (#111); its other counts are in the fields above.
     read: ReadFacts | None = None
 
     #: The standing sentence, overridden per projection. Deliberately factual
@@ -143,4 +143,8 @@ class Scope:
         if self.duplicates:
             copies = words.count(self.duplicates, "record")
             common.append(("duplicates", f"{copies} identical to one already read, counted once"))
+        if self.read is not None and self.read.times_without_zone:
+            times = words.count(self.read.times_without_zone, "event time")
+            were = words.plural(self.read.times_without_zone, "was", "were")
+            common.append(("time zone", f"{times} had no time zone and {were} read as UTC"))
         return (*self.lines(), *common)

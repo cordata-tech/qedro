@@ -37,6 +37,7 @@ from .config import SYSTEM, Stated
 from .events import Event
 from .provenance import _code
 from .ropa import FACET, Activity, Provenance, Record
+from .sources import in_order, utc
 
 EMITTED = "emitted"
 MAPPING = "mapping"
@@ -123,10 +124,6 @@ def _day(when: datetime | None) -> str:
     return when.date().isoformat() if when else "a time it did not report"
 
 
-def _ordered(events: Iterable[Event]) -> list[Event]:
-    return sorted(events, key=lambda e: (e.event_time is None, e.event_time or datetime.min))
-
-
 def _where(event: Event) -> tuple[str, str]:
     code = _code(event)
     where = "/".join(p for p in (code.repository, code.path) if p)
@@ -137,16 +134,17 @@ class Context:
     """One fresh run's events, split at the boundary where the signed record ends."""
 
     def __init__(self, events: Iterable[Event], boundary: datetime | None) -> None:
-        self.boundary = boundary
+        # The end of the signed record's window, which can be stated without a zone (#111).
+        self.boundary = utc(boundary) if boundary is not None else None
         by_job: dict[str, list[Event]] = {}
         writers: dict[str, list[Event]] = {}
-        for event in events:
+        self.every = in_order(events)
+        for event in self.every:
             by_job.setdefault(event.job.key, []).append(event)
             for d in event.outputs:
                 writers.setdefault(d.key, []).append(event)
-        self.by_job = {k: _ordered(v) for k, v in by_job.items()}
-        self.writers = {k: _ordered(v) for k, v in writers.items()}
-        self.every = _ordered(e for v in by_job.values() for e in v)
+        self.by_job = by_job
+        self.writers = writers
 
     def before(self, events: Sequence[Event]) -> list[Event]:
         if self.boundary is None:

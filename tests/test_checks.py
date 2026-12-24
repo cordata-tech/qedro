@@ -117,13 +117,44 @@ class TestTheWindow:
         return results(record, "acme/load")["window"]
 
     def test_a_daily_job_that_ran_every_day_passes(self, tmp_path):
-        assert self.window(tmp_path, range(7)).outcome == checks.PASS
+        result = self.window(tmp_path, range(7))
+        assert result.outcome == checks.PASS
+        assert result.found == "runs @daily, with no gap longer than that in the window"
 
     def test_a_missed_day_fails_and_names_the_gap(self, tmp_path):
         result = self.window(tmp_path, [0, 1, 2, 5, 6])
         assert result.outcome == checks.FAIL
         assert "none ran between 2026-12-03T04:00:00+00:00 and 2026-12-06T04:00:00+00:00" in (
             result.found
+        )
+
+    def test_the_time_before_the_first_run_is_a_gap(self, tmp_path):
+        result = self.window(tmp_path, [2, 3, 4, 5, 6])
+        assert result.outcome == checks.FAIL
+        assert result.found.endswith(
+            "none ran between 2026-12-01T00:00:00+00:00 and 2026-12-03T04:00:00+00:00"
+        )
+
+    def test_the_longest_gap_is_the_one_named(self, tmp_path):
+        # Three gaps, the longest in the middle: 2 days, then 3, then 2 to the window's end.
+        result = self.window(tmp_path, [0, 2, 5])
+        assert result.found.endswith(
+            "none ran between 2026-12-03T04:00:00+00:00 and 2026-12-06T04:00:00+00:00"
+        )
+
+    def test_a_day_and_a_half_between_runs_is_not_a_gap(self, tmp_path):
+        assert self.window(tmp_path, [0, 1.5, 3, 4.5, 6]).outcome == checks.PASS
+
+    def test_runs_without_a_time_are_cannot_tell(self, tmp_path):
+        lineage = tmp_path / "lineage"
+        lineage.mkdir()
+        untimed = airflow("load", "r1", self.START)
+        del untimed["eventTime"]
+        (lineage / "e.ndjson").write_text(json.dumps(untimed) + "\n")
+        result = results(built(lineage, None), "acme/load")["window"]
+        assert (result.outcome, result.found) == (
+            checks.CANNOT_TELL,
+            "the events hold no run of it with a time",
         )
 
     def test_a_schedule_qedro_does_not_read_is_cannot_tell(self, tmp_path):

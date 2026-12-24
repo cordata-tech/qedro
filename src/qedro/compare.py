@@ -40,6 +40,7 @@ from . import document, linked, words
 from .errors import ConfigError, UsageError
 from .ropa import Provenance
 from .scope import Scope
+from .sources import utc
 
 #: Document shapes this build can read. 0 is a document with no `qedro` block at
 #: all, which is what 0.1 to 0.3 wrote — those are on PyPI and their output
@@ -170,6 +171,14 @@ class Side:
         than print a blank where a record's coverage would be.
         """
         return self.projection == "register"
+
+    @property
+    def span(self) -> tuple[datetime | None, datetime | None]:
+        """The window to compare with another. A record states it without a time zone
+        where `--since` was typed so, or where it was written before #111; that is read
+        as UTC here, and :meth:`window` prints it as stated."""
+        since, until = self.since, self.until
+        return utc(since) if since else None, utc(until) if until else None
 
     def window(self) -> str:
         if self.since is None and self.until is None:
@@ -334,8 +343,8 @@ def _scope(before: Side, after: Side, comparability: Comparability) -> CompareSc
         )
     return CompareScope(
         source=f"{words.code(before.origin)} → {words.code(after.origin)}",
-        since=min(starts) if starts else None,
-        until=max(ends) if ends else None,
+        since=min(starts, key=utc) if starts else None,
+        until=max(ends, key=utc) if ends else None,
         rows=tuple(rows),
     )
 
@@ -615,14 +624,14 @@ def _overlap(before: Side, after: Side) -> str:
     `unknown` when either side is open — a record over *everything available*
     has no window to compare, and saying so beats inventing one.
     """
-    if None in (before.since, before.until, after.since, after.until):
+    (since, until), (from_, to) = before.span, after.span
+    if since is None or until is None or from_ is None or to is None:
         return "unknown"
-    assert before.since and before.until and after.since and after.until
-    if (before.since, before.until) == (after.since, after.until):
+    if (since, until) == (from_, to):
         return "identical"
-    if before.until == after.since or after.until == before.since:
+    if until == from_ or to == since:
         return "adjacent"
-    if before.since <= after.until and after.since <= before.until:
+    if since <= to and from_ <= until:
         return "overlapping"
     return "disjoint"
 
@@ -647,7 +656,8 @@ def _comparability(before: Side, after: Side) -> Comparability:
                 and any("model" in e.single for e in register.entries.values())
             ),
         )
-    lengths = [(s.until - s.since) if s.since and s.until else None for s in (before, after)]
+    spans = (before.span, after.span)
+    lengths = [(until - since) if since and until else None for since, until in spans]
     return Comparability(
         same_source=before.source == after.source,
         sources=(before.source or "unknown", after.source or "unknown"),

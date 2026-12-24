@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 #: Event types the spec defines. Anything else is passed through rather than
@@ -225,6 +225,11 @@ class Event:
     did not. Emitters disagree about timezone suffixes and fractional seconds,
     and a projection filtering by date would rather see None and say so than
     receive a silently wrong instant.
+
+    It always has a time zone, so any two can be compared and neither depends on
+    the computer's own. The spec asks for one; where the source left it out the
+    time is read as UTC and ``zone_assumed`` says so, which the read counts
+    (#111). ``raw`` keeps the time as it was emitted.
     """
 
     event_type: str
@@ -235,6 +240,7 @@ class Event:
     outputs: tuple[Dataset, ...] = ()
     producer: str | None = None
     raw: Mapping[str, Any] = field(default_factory=dict)
+    zone_assumed: bool = False
 
     @property
     def datasets(self) -> tuple[Dataset, ...]:
@@ -408,9 +414,14 @@ def parse_event(raw: Any) -> Event | None:
     run_facets = run_raw.get("facets")
     producer = raw.get("producer")
 
+    event_time = _datetime(raw.get("eventTime"))
+    zone_assumed = event_time is not None and event_time.tzinfo is None
+    if event_time is not None and zone_assumed:
+        event_time = event_time.replace(tzinfo=UTC)
+
     return Event(
         event_type=event_type.upper(),
-        event_time=_datetime(raw.get("eventTime")),
+        event_time=event_time,
         run=Run(
             run_id=run_id if isinstance(run_id, str) else "",
             facets=run_facets if isinstance(run_facets, Mapping) else {},
@@ -424,4 +435,5 @@ def parse_event(raw: Any) -> Event | None:
         outputs=_datasets(raw.get("outputs")),
         producer=producer if isinstance(producer, str) else None,
         raw=raw,
+        zone_assumed=zone_assumed,
     )

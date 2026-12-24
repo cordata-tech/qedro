@@ -35,6 +35,7 @@ from typing import Any
 from . import document, words
 from .errors import ConfigError
 from .events import Event
+from .sources import in_order, utc
 
 DEFAULT = "art30.yaml"
 
@@ -186,7 +187,8 @@ def run(record: Any, checklist: Checklist, events: Iterable[Event]) -> Checked:
                 "does not have"
             )
         cites[check.id] = reference.cite
-    runs = _runs(events)
+    # In one order, so that two spellings of one instant print the same one (#111).
+    runs = _runs(in_order(events))
     window = (record.scope.since, record.scope.until)
     activities = tuple(
         (
@@ -301,7 +303,8 @@ def _window(check: Check, runs: Sequence[_Run], window: tuple[Any, Any]) -> Resu
         )
         return Result(check, CANNOT_TELL, said)
     allowed = every * SLACK
-    since, until = window
+    # A window can be typed without a zone, and the runs always have one (#111).
+    since, until = (utc(at) if at else None for at in window)
     points = ([since] if since else []) + [r.start for r in runs] + ([until] if until else [])
     gaps = [(a, b) for a, b in pairwise(points) if b - a > allowed]
     if gaps:
