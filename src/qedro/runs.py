@@ -20,6 +20,7 @@ from datetime import datetime
 
 from . import words
 from .events import Event
+from .sources import in_order
 
 #: The event types that end a run.
 TERMINAL = ("COMPLETE", "FAIL", "ABORT")
@@ -36,10 +37,9 @@ def resolve(events: Iterable[Event], wanted: str) -> list[str]:
 
 
 def of(events: Iterable[Event], job: str) -> list[Event]:
-    """*job*'s events, earliest first; an event with no usable time keeps its place
-    after those with one, in the order it was read."""
-    own = [e for e in events if e.job.key == job]
-    return sorted(own, key=lambda e: (e.event_time is None, e.event_time or datetime.min))
+    """*job*'s events, earliest first and those with no usable time last, in the one
+    order every record is built from."""
+    return in_order(e for e in events if e.job.key == job)
 
 
 @dataclass(frozen=True)

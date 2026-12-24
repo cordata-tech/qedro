@@ -29,10 +29,11 @@ from qedro import (
     ropa,
     signoff,
     snapshot,
+    staleness,
     vocabulary,
 )
 from qedro.__main__ import main
-from qedro.attribution import Context
+from qedro.attribution import Attributor, Context
 from qedro.events import parse_event
 from qedro.sources import read
 
@@ -192,8 +193,6 @@ class TestTheCount:
     def test_the_scope_statement_gives_it_in_every_format(self, projection, tmp_path):
         record = build(projection, written(tmp_path / "lineage", two_runs(NO_ZONE)))
         for fmt, out in formats(record).items():
-            if fmt == "jsonld":  # holds the reasons and has no scope statement
-                continue
             assert "2 event times had no time zone and were read as UTC" in as_text(out), fmt
 
     def test_the_scope_statement_has_no_such_row_when_every_time_had_a_zone(self, tmp_path):
@@ -331,6 +330,48 @@ class TestARecordFromBefore:
         new = json.loads(render.json(build("ropa", source)))
         old = {**new, "complete": True, "reasons": []}
         assert signoff.digest(old) != signoff.digest(new)
+
+
+@pytest.mark.parametrize("zone", ["", "Z"], ids=["no zone", "zoned"])
+class TestOneInstantSpelledTwoWays:
+    """23:30 in UTC and 01:30+02:00 the next day are one instant with two dates, so
+    whatever names one of them must not take the one that happened to be read first."""
+
+    def raws(self, zone):
+        return [
+            {**raw(at, "r2", purpose="fraud-detection"), "eventType": "RUNNING"}
+            for at in (f"2026-03-08T23:30:00{zone}", "2026-03-09T01:30:00+02:00")
+        ]
+
+    @pytest.mark.parametrize("form", ["listed", "load.ndjson", "load.xlsx"])
+    def test_the_runs_behind_an_activity_do_not_depend_on_the_read_order(
+        self, form, zone, tmp_path, capsys
+    ):
+        made = []
+        for raws in (self.raws(zone), self.raws(zone)[::-1]):
+            source, out = written(tmp_path / "lineage", raws), tmp_path / form
+            to = [] if form == "listed" else ["--out", str(out)]
+            assert main(["events", source, "--for", "acme.crm/load", *to]) == 0
+            said = capsys.readouterr().out
+            made.append((said, out.read_bytes() if to else b""))
+        assert made[0] == made[1]
+
+    def test_the_cause_of_a_change_does_not_depend_on_the_read_order(self, zone, tmp_path):
+        before = raw("2026-03-01T00:00:00Z", "r1")
+        signed = json.loads(render.json(build("ropa", written(tmp_path / "signed", [before]))))
+        causes = []
+        for raws in (self.raws(zone), self.raws(zone)[::-1]):
+            events, report = read(written(tmp_path / "lineage", [before, *raws]))
+            record = ropa.build(events, config=CONFIG, vocabulary=vocabulary.load(), report=report)
+            checked = staleness.check(
+                signed,
+                json.loads(render.json(record)),
+                origin="signed",
+                attributor=Attributor(record, events),
+            )
+            causes.append(checked.activities)
+        assert "first emitted as fraud-detection by run r2" in str(causes[0])
+        assert causes[0] == causes[1]
 
 
 @pytest.mark.parametrize("zone", ["", "Z"], ids=["no zone", "zoned"])

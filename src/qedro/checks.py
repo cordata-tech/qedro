@@ -35,7 +35,7 @@ from typing import Any
 from . import document, words
 from .errors import ConfigError
 from .events import Event
-from .sources import utc
+from .sources import in_order, utc
 
 DEFAULT = "art30.yaml"
 
@@ -187,7 +187,8 @@ def run(record: Any, checklist: Checklist, events: Iterable[Event]) -> Checked:
                 "does not have"
             )
         cites[check.id] = reference.cite
-    runs = _runs(events)
+    # In one order, so that two spellings of one instant print the same one (#111).
+    runs = _runs(in_order(events))
     window = (record.scope.since, record.scope.until)
     activities = tuple(
         (

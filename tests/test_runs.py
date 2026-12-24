@@ -122,6 +122,28 @@ class TestWhatTheReadCouldNotUse:
         said = load_workbook(out)["Runs"]["A3"].value
         assert said.startswith("The read was not complete: 1 records were not usable")
 
+    def test_a_read_that_only_assumed_a_time_zone_is_not_called_incomplete(self, tmp_path):
+        # Every record was used; what is qedro's own is the zone, which is still said (#111).
+        path = source(tmp_path, event("acme", "load", "r1", time="2026-12-01T04:00:00"))
+        out = tmp_path / "load.xlsx"
+        assert main(["events", str(path), "--for", "acme/load", "--out", str(out)]) == 0
+        book = load_workbook(out)
+        for sheet in ("Runs", "Events"):
+            assert book[sheet]["A3"].value == (
+                "The read used every record it found. The source gave no time zone for "
+                "1 event time, so qedro assumed UTC for it"
+            )
+
+    def test_an_assumed_time_zone_is_said_beside_what_the_read_lost(self, tmp_path):
+        path = source(tmp_path, event("acme", "load", "r1", time="2026-12-01T04:00:00"))
+        with (path / "events.ndjson").open("a") as f:
+            f.write("not json\n")
+        out = tmp_path / "load.xlsx"
+        assert main(["events", str(path), "--for", "acme/load", "--out", str(out)]) == 0
+        said = load_workbook(out)["Runs"]["A3"].value
+        assert said.startswith("The read was not complete: 1 records were not usable")
+        assert "the source gave no time zone for 1 event time" in said
+
 
 class TestRefused:
     def test_out_without_a_job(self, tmp_path, capsys):

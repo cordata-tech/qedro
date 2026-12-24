@@ -228,7 +228,12 @@ def _job_events(
             from . import xlsx
 
             data = xlsx.events_workbook(
-                job, own, source=target, window=window, reasons=tuple(report.reasons())
+                job,
+                own,
+                source=target,
+                window=window,
+                reasons=tuple(report.reasons()),
+                whole=report.whole,
             )
             Path(out).write_bytes(data)
         else:
