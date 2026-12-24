@@ -47,4 +47,8 @@ jobs:
           python -m venv /tmp/audit
           /tmp/audit/bin/pip install --upgrade pip
           /tmp/audit/bin/pip install ".[s3,gcs,azure,kafka,pdf]" pip-audit==2.10.1
-      - run: /tmp/audit/bin/pip-audit --skip-editable
+      # CVE-2026-137940 is skipped because no Pillow release fixes it yet: a
+      # crafted TIFF can crash a program that divides its pixels with ImageMath.
+      # Pillow comes with ReportLab, in the pdf extra, and neither qedro nor
+      # ReportLab uses ImageMath. Remove the skip once Pillow has a fixed version.
+      - run: /tmp/audit/bin/pip-audit --skip-editable --ignore-vuln CVE-2026-137940
