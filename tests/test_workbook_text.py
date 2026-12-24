@@ -15,6 +15,8 @@ import sys
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from xml.etree.ElementTree import fromstring
+from zipfile import ZipFile
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -302,6 +304,38 @@ def test_numbers_and_empty_cells_are_left_as_they_were():
     sheet = load_workbook(BytesIO(xlsx._saved(book))).active
     assert (sheet["A1"].value, sheet["A1"].data_type) == (7, "n")
     assert sheet["B1"].value is None
+
+
+#: The namespace of a worksheet's XML.
+MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+
+
+def test_the_file_itself_holds_each_such_text_as_an_inline_string():
+    # openpyxl reads a cell typed `str`, which is what a formula's result is, as text
+    # too, so the XML is what says how a spreadsheet program will take the cell.
+    texts = ["=1+1", '=HYPERLINK("x")', "#N/A", "plain"]
+    book = Workbook()
+    for row, text in enumerate(texts, start=1):
+        book.active.cell(row=row, column=1, value=text)
+    with ZipFile(BytesIO(xlsx._saved(book))) as parts:
+        sheet = fromstring(parts.read("xl/worksheets/sheet1.xml"))
+    cells = [
+        (c.get("t"), c.findtext(f"{MAIN}is/{MAIN}t"), c.find(f"{MAIN}f"))
+        for c in sheet.iter(f"{MAIN}c")
+    ]
+    assert cells == [("inlineStr", text, None) for text in texts]
+
+
+def test_a_workbook_with_no_such_text_is_the_file_it_was(monkeypatch):
+    def written() -> bytes:
+        book = Workbook()
+        # With empty cells between and before these, which are not to be written.
+        book.active["B2"], book.active["D5"] = "plain", 7
+        return xlsx._saved(book)
+
+    now = written()
+    monkeypatch.setattr(xlsx, "_text_as_text", lambda book: None)
+    assert now == written()
 
 
 #: Run in a process of its own: openpyxl decides how to write XML when it is imported.
