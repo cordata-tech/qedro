@@ -17,6 +17,10 @@ before `1.0`.
   team that emits no OpenLineage can have a first record the same day rather than in two
   weeks (#106). It has an export query for each, the permission it needs, and what the
   result leaves out.
+- For contributors: the `dev` extra now installs Hypothesis and mutmut (#109), and
+  property tests check that generated events give the same Art. 30 record in any order.
+  The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself
+  installs nothing new.
 
 ## 0.58.1 — 2026-12-23
 

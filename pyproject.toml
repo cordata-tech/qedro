@@ -66,6 +66,13 @@ dev = [
     # same bytes either way (#103). qedro itself does not use it.
     "lxml>=5",
     "pytest>=8",
+    # Property tests: `tests/test_read_order.py` generates its events. Pinned because the
+    # examples are the same in every run only within one version of Hypothesis.
+    "hypothesis==6.177.3",
+    # Mutation tests, run by hand and not in CI: it changes the code and reports the
+    # changes no test noticed. `[tool.mutmut]` below names the one module it changes, so
+    # set that line to the module under test before a run.
+    "mutmut>=3.10",
     # Pinned exactly, unlike everything else here. A ruff release changes which
     # rules fire, and with a floor CI installs whatever is newest: 0.17.0 turned
     # an existing `noqa` into an error and failed `main` with no change in this
@@ -114,9 +121,20 @@ src = ["src", "tests", "tools"]
 [tool.codespell]
 # Run by CI and the pre-commit hook. Fixtures are real captures and stay as
 # their emitters wrote them; the binary and generated outputs are not prose.
-skip = "./.venv,./.git,./.jj,./build,./dist,./tests/fixtures,*.json,*.ndjson,*.jsonl,*.pdf,*.xlsx,*.png,*.svg,*.gif,*.cast,*.mp4"
+skip = "./.venv,./.git,./.jj,./build,./dist,./mutants,./tests/fixtures,*.json,*.ndjson,*.jsonl,*.pdf,*.xlsx,*.png,*.svg,*.gif,*.cast,*.mp4"
 # Correct as written: an accepted spelling, used consistently in test names.
 ignore-words-list = "unparseable"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mutmut]
+# The module under test: change this line to test another one, then run
+# `mutmut run "qedro.<module>*"`. mutmut first prepares every file this setting allows,
+# whatever the pattern on the command line says, and without the setting that is all of
+# `src/`, where `src/qedro/__main__.py` was still not prepared after about 9 minutes.
+only_mutate = ["src/qedro/words.py"]
+# mutmut runs the tests in `mutants/`, on copies of `src/`, `tests/` and this file. The
+# tests also read the demo, the transcripts and examples in `docs/`, and the schema, and
+# they import `tools`.
+also_copy = ["demo/", "docs/", "schemas/", "tools/"]

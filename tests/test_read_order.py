@@ -11,10 +11,12 @@ import random
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from qedro import config, deployer, erasure, provenance, quality, render, ropa, vocabulary
 from qedro.events import parse_event
-from qedro.sources import in_order, read_dir
+from qedro.sources import ReadReport, count_once, in_order, read_dir
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DEMO = Path(__file__).parent.parent / "demo" / "lineage"
@@ -51,7 +53,7 @@ def event(
 
     facets = {}
     if purpose:
-        facets["processing"] = {"purpose": purpose, "legalBasis": "contract"}
+        facets["processing"] = {"purpose": purpose, "legal_basis": "contract"}
     raw = {
         "eventType": state or "COMPLETE",
         "run": {"runId": run or f"run-{job}"},
@@ -138,6 +140,15 @@ def test_events_alike_in_all_but_a_facet_have_one_order():
     assert in_order([a, b]) == in_order([b, a])
 
 
+def test_one_instant_written_two_ways_gives_one_first_seen():
+    events = [
+        event("job", writes=["wh/y"], at="2026-03-01T10:00:00Z"),
+        event("job", writes=["wh/y"], at="2026-03-01T12:00:00+02:00"),
+    ]
+    one, other = (records(e, ["wh/y"])["ropa"] for e in (events, events[::-1]))
+    assert render.json(one) == render.json(other)
+
+
 def test_a_run_starts_before_it_ends_when_both_have_one_time():
     start = event("job", run="r1", state="START")
     end = event("job", run="r1", state="COMPLETE")
@@ -180,3 +191,144 @@ def test_two_models_run_at_one_instant_leave_one_latest_run():
     one, other = (records(e, ["wh/y"])["deployer"] for e in (events, events[::-1]))
     assert len(one.use_cases) == 1
     assert render.json(one) == render.json(other)
+
+
+#: Few enough times that events often share one. In each set the first two are one
+#: instant, and the last two place an event nowhere: one missing, one unreadable.
+#: The sets are kept apart because `ropa.build` raises a TypeError on a read that mixes
+#: times with and without an offset, whatever order it is read in.
+WITH_OFFSET = (
+    "2026-03-01T10:00:00Z",
+    "2026-03-01T12:00:00+02:00",
+    "2026-03-01T10:30:00Z",
+    "2026-03-01T13:00:00+02:00",
+    None,
+    "yesterday",
+)
+NAIVE = (
+    "2026-03-01T10:00:00",
+    "2026-03-01T10:00:00.000",
+    "2026-03-01T10:30:00",
+    "2026-03-01T11:00:00",
+    None,
+    "yesterday",
+)
+
+
+@st.composite
+def raw_events(draw, times):
+    """One event as an emitter sends it, from values few enough that events disagree."""
+
+    def maybe(name, facet):
+        return {name: facet} if draw(st.booleans()) else {}
+
+    def tags():
+        value = draw(st.sampled_from(["contact", "financial"]))
+        return {"tags": [{"key": "data_category", "value": value, "source": "USER"}]}
+
+    def datasets():
+        names = draw(st.lists(st.sampled_from(["orders", "customers"]), unique=True))
+        return [{"namespace": "wh", "name": n, "facets": maybe("tags", tags())} for n in names]
+
+    declared = {
+        "purpose": draw(st.sampled_from(["invoicing", "fraud-detection"])),
+        "legal_basis": draw(st.sampled_from(["contract", "legitimate-interest"])),
+    }
+    raw = {
+        "eventType": draw(st.sampled_from(["START", "RUNNING", "COMPLETE", "FAIL"])),
+        "run": draw(st.sampled_from([{"runId": "r1"}, {"runId": "r2"}, {}])),
+        "job": {
+            "namespace": "acme.crm",
+            "name": draw(st.sampled_from(["load", "score"])),
+            "facets": maybe("processing", declared),
+        },
+        "inputs": datasets(),
+        "outputs": datasets(),
+    }
+    at = draw(st.sampled_from(times))
+    return raw if at is None else {**raw, "eventTime": at}
+
+
+@st.composite
+def in_two_orders(draw, events):
+    """*events* as they are and in another order, unless they are all the same event."""
+    order = list(draw(st.permutations(events)))
+    if order == events:
+        other = next((i for i, e in enumerate(events) if e != events[0]), 0)
+        order[0], order[other] = order[other], order[0]
+    return events, order
+
+
+@st.composite
+def reads(draw):
+    """The same raw events in two orders."""
+    times = draw(st.sampled_from([WITH_OFFSET, NAIVE]))
+    return draw(in_two_orders(draw(st.lists(raw_events(times), min_size=2, max_size=6))))
+
+
+#: Every purpose with every legal basis, so that two of them differ in one or in both.
+DECLARATIONS = [
+    {"purpose": purpose, "legal_basis": basis}
+    for purpose in ("invoicing", "fraud-detection")
+    for basis in ("contract", "legitimate-interest")
+]
+
+
+@st.composite
+def disagreeing_runs(draw):
+    """One job's events in two orders, where at least two runs declare different things."""
+    # At most two times and two stages, so that events of one run are often tied.
+    times = st.sampled_from(draw(st.sampled_from([WITH_OFFSET, NAIVE])))
+    times = st.sampled_from(draw(st.lists(times, min_size=1, max_size=2)))
+    declared = st.sampled_from(DECLARATIONS)
+    one, other = draw(st.lists(declared, min_size=2, max_size=2, unique_by=str))
+    more = st.tuples(st.sampled_from(["r1", "r2", "r3"]), st.none() | declared)
+    events = []
+    for run, facet in [("r1", one), ("r2", other), *draw(st.lists(more, max_size=3))]:
+        at = draw(times)
+        raw = {
+            "eventType": draw(st.sampled_from(["COMPLETE", "FAIL"])),
+            "run": {"runId": run},
+            "job": {
+                "namespace": "acme.crm",
+                "name": "load",
+                "facets": {"processing": facet} if facet else {},
+            },
+            "outputs": [{"namespace": "wh", "name": "orders"}],
+        }
+        events.append(raw if at is None else {**raw, "eventTime": at})
+    return draw(in_two_orders(events))
+
+
+def art_30_record(raws, *, binary=False):
+    """The Art. 30 record of *raws* read in the order given, in every text or binary format."""
+    events, report = count_once([parse_event(raw) for raw in raws], ReadReport(origin="lineage"))
+    record = ropa.build(events, config=CONFIG, vocabulary=vocabulary.load(), report=report)
+    return {
+        fmt: write(record)
+        for fmt, write in render.FORMATS.items()
+        if render.supports(fmt, type(record)) and render.is_binary(fmt) == binary
+    }
+
+
+# No deadline here either, because `--hypothesis-profile=default` sets one of 200 ms and
+# building two records can take longer.
+@settings(deadline=None)
+@given(reads())
+def test_any_events_give_the_same_art_30_record_in_any_order(read):
+    one, other = (art_30_record(order) for order in read)
+    assert one == other
+
+
+@settings(deadline=None, max_examples=25)
+@given(reads())
+def test_any_events_give_the_same_workbook_and_pdf_in_any_order(read):
+    one, other = (art_30_record(order, binary=True) for order in read)
+    assert one == other
+
+
+@settings(deadline=None)
+@given(disagreeing_runs())
+def test_runs_of_one_job_that_disagree_give_the_same_record_in_any_order(read):
+    one, other = (art_30_record(order) for order in read)
+    assert one == other
