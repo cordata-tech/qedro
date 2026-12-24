@@ -18,7 +18,8 @@ before `1.0`.
   events. A value that spells an Excel error, such as `#N/A`, is text now too. The text is
   unchanged, and a workbook without such a value is the same file as before. Workbooks
   written by an earlier version keep their formulas, so write again any whose events you
-  do not control; the other formats, and approvals, are not affected.
+  do not control, and make again any pack that holds one; the other formats, and
+  approvals, are not affected.
 - `qedro init <source>` writes a first `qedro.yaml` from the events: one entry for each
   group of jobs, saying what the group reads and writes, with the controller and every
   purpose and legal basis left blank (#105). It suggests no answers, a record built with

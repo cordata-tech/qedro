@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -375,11 +376,13 @@ def test_every_workbook_is_saved_in_the_one_place_that_makes_its_text_text():
         and "openpyxl" in (getattr(node, "module", None) or node.names[0].name)
     }
     assert importing == {"xlsx.py"}
-    saving = [
-        function.name
+    saving = {
+        # mutmut keeps every variant of a function in the file, each under a name such as
+        # `x__saved__mutmut_3`. They stand for the function they were made from.
+        re.sub(r"^x_(.+)__mutmut_(?:orig|\d+)$", r"\1", function.name)
         for function in ast.walk(trees["xlsx.py"])
         if isinstance(function, ast.FunctionDef)
         for node in ast.walk(function)
         if isinstance(node, ast.Attribute) and node.attr == "save"
-    ]
-    assert saving == ["_saved"]
+    }
+    assert saving == {"_saved"}
