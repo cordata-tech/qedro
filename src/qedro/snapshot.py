@@ -28,11 +28,13 @@ byte, because a record also names the paths it read, its `scope.source` and the
 file and line an explanation cites, and a rebuild reads the snapshot's copies.
 
 **A read's shortfalls are carried, not rebuilt.** Records the source held that were
-not usable events, files it could not read, a read stopped at the event limit, or a
-topic whose retention had deleted the window's start: each withholds the mark, and
-none of them is an event the snapshot could keep. The manifest states them, and a
-rebuild adds them to its own read, so the record built from the snapshot gives the
-same reasons. Two versions of one event are both events, and the snapshot keeps both.
+not usable events, files it could not read, a read stopped at the event limit, a
+topic whose retention had deleted the window's start, or events the window left out
+because their time is unclear (#115): each withholds the mark, and none of them is an
+event the snapshot could keep. The manifest states them, and a rebuild adds them to its
+own read, so the record built from the snapshot gives the same reasons. Two versions of
+one event are both events, and the snapshot keeps both, as it does an event with no
+readable time that the record was built from.
 
 **A snapshot copies personal data.** Events can carry it in their facets: dataset
 names, SQL, sometimes values. A snapshot is written only when the person approving
@@ -43,10 +45,11 @@ decision, which #15 and #44 take further.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import shutil
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -68,7 +71,7 @@ from . import checks as checks_module
 from . import config as config_module
 from . import references as references_module
 from .errors import UsageError
-from .sources import ReadReport, read
+from .sources import Bounds, ReadReport, read, utc
 
 #: The manifest's format, raised when its shape changes.
 FORMAT = 1
@@ -152,6 +155,12 @@ class Read:
     unreadable: tuple[str, ...] = ()
     truncated: bool = False
     retained_from: str = ""
+    #: Events the window left out because their time is unclear (#115), as the report
+    #: counts them; one kept without a readable time is among the snapshot's events. None
+    #: in a manifest written before they were counted, so that a record approved then is
+    #: built again as it was approved, and says that nobody counted them.
+    times_unreadable_left_out: int | None = 0
+    times_without_zone_left_out: int | None = 0
 
     @classmethod
     def of(cls, report: ReadReport) -> Read:
@@ -160,6 +169,8 @@ class Read:
             unreadable=tuple(report.unreadable),
             truncated=report.truncated,
             retained_from=report.retained_from.isoformat() if report.retained_from else "",
+            times_unreadable_left_out=report.times_unreadable if report.untimed_left_out else 0,
+            times_without_zone_left_out=report.times_without_zone_left_out,
         )
 
     def onto(self, report: ReadReport) -> None:
@@ -168,6 +179,12 @@ class Read:
         report.truncated = report.truncated or self.truncated
         if self.retained_from:
             report.retained_from = datetime.fromisoformat(self.retained_from)
+        if self.times_unreadable_left_out is None:
+            report.times_unreadable = None
+        elif self.times_unreadable_left_out:
+            report.times_unreadable = self.times_unreadable_left_out
+            report.untimed_left_out = True
+        report.times_without_zone_left_out = self.times_without_zone_left_out
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -175,6 +192,8 @@ class Read:
             "unreadable": list(self.unreadable),
             "truncated": self.truncated,
             "retained_from": self.retained_from or None,
+            "times_unreadable_left_out": self.times_unreadable_left_out,
+            "times_without_zone_left_out": self.times_without_zone_left_out,
         }
 
     @classmethod
@@ -184,6 +203,8 @@ class Read:
             unreadable=tuple(raw.get("unreadable", ())),
             truncated=bool(raw.get("truncated", False)),
             retained_from=raw.get("retained_from") or "",
+            times_unreadable_left_out=raw.get("times_unreadable_left_out"),
+            times_without_zone_left_out=raw.get("times_without_zone_left_out"),
         )
 
 
@@ -237,6 +258,25 @@ def window(payload: Mapping[str, Any]) -> tuple[datetime | None, datetime | None
     """The window a record was built over, as it states it."""
     stated = (payload.get("scope") or {}).get("window") or {}
     return _instant(stated.get("since")), _instant(stated.get("until"))
+
+
+def _asked(payload: Mapping[str, Any]) -> Iterator[Bounds]:
+    """The bounds somebody may have asked for when *payload* was built, likeliest first.
+
+    A record built without `--since` or `--until` states its first or last event time in
+    its place, and nothing in it says which it was. A bound that is the first or last
+    event time was therefore either asked for or not, and the record's own reasons decide,
+    because what its window left out depends on it (#115).
+    """
+    since, until = window(payload)
+    found = (payload.get("scope") or {}).get("read") or {}
+    ends = _instant(found.get("earliest")), _instant(found.get("latest"))
+
+    def choices(bound: datetime | None, end: datetime | None) -> tuple[datetime | None, ...]:
+        observed = bound is not None and end is not None and utc(bound) == utc(end)
+        return (bound, None) if observed else (bound,)
+
+    return itertools.product(choices(since, ends[0]), choices(until, ends[1]))
 
 
 def _instant(value: Any) -> datetime | None:
@@ -343,8 +383,13 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
     view = _view(payload)
     since, until = window(payload)
     loaded = inputs.load()
-    events, report = read(source, since=since, until=until)
-    rebuilt = payload_of(loaded.build(events, report, since=since, until=until, view=view))
+    for asked in _asked(payload):
+        events, report = read(source, since=since, until=until, asked=asked)
+        rebuilt = payload_of(loaded.build(events, report, since=since, until=until, view=view))
+        if signoff.digest(rebuilt) == signoff.digest(payload):
+            break
+        if not report.times_unreadable and not report.times_without_zone_left_out:
+            break  # the bounds asked for decide nothing here, so another read gives the same
     if signoff.digest(rebuilt) != signoff.digest(payload):
         what = "; ".join(differences(payload, rebuilt)) or "what it states differs"
         raise UsageError(
@@ -493,7 +538,9 @@ def rebuild(manifest_path: str | Path) -> Rebuilt:
     )
     since = _instant(manifest["window"].get("since"))
     until = _instant(manifest["window"].get("until"))
-    events, report = read(str(root / EVENTS), since=since, until=until)
+    # Without the window: every event here is one the record was built from, and one with
+    # no readable time would be left out by it.
+    events, report = read(str(root / EVENTS))
     Read.from_json(manifest.get("read") or {}).onto(report)
     view = str(record["kind"]).split("/", 1)[1]
     payload = payload_of(inputs.load().build(events, report, since=since, until=until, view=view))

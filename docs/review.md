@@ -306,9 +306,13 @@ fields a sign-off covers, not the same file byte for byte: a record also names t
 it read, in `scope.source` and in the file and line an explanation cites, and the
 rebuild reads the snapshot's copies. A read can also fall short in ways no event
 records: records that were not usable events, files it could not read, a read stopped at
-the event limit, a Kafka topic whose retention had deleted the start of the window. Each
-of those withholds the mark, so the manifest states them and a rebuild adds them to its
-own read, which gives it the same reasons.
+the event limit, a Kafka topic whose retention had deleted the start of the window, events
+the window left out because [their time is unclear](sources.md). Each of those withholds
+the mark, so the manifest states them and a rebuild adds them to its own read, which gives
+it the same reasons. A snapshot frozen by 0.58.2 or earlier has no count of the events with
+an unclear time. It gives the record as it was approved, and the rebuilt record has `null`
+for `times_unreadable` and `times_without_zone_left_out` in `scope.read`, because nobody
+counted them.
 
 **A snapshot copies the events, and events can carry personal data** in their facets:
 dataset and column names, SQL, sometimes values. A snapshot is written only when the

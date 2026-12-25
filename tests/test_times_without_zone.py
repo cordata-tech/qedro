@@ -277,13 +277,16 @@ class TestWhatIsKept:
         payload = json.loads(again.read_text(encoding="utf-8"))
         assert payload["scope"]["read"]["times_without_zone"] == 1
 
-    def test_the_manifest_of_a_snapshot_is_as_it_was(self):
-        # The events carry the fact, so a manifest from before #111 lacks nothing.
+    def test_the_manifest_of_a_snapshot_does_not_count_them(self):
+        # The events carry the fact, so a manifest from before #111 lacks nothing. The two
+        # counts at the end are of events the window left out, which no event kept shows.
         assert set(snapshot.Read().to_json()) == {
             "skipped_records",
             "unreadable",
             "truncated",
             "retained_from",
+            "times_unreadable_left_out",
+            "times_without_zone_left_out",
         }
 
 

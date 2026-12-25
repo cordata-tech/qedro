@@ -764,6 +764,8 @@ def _read_json(facts: ReadFacts | None) -> dict[str, Any] | None:
         "latest": facts.latest.isoformat() if facts.latest else None,
         "retained_from": facts.retained_from.isoformat() if facts.retained_from else None,
         "times_without_zone": facts.times_without_zone,
+        "times_unreadable": facts.times_unreadable,
+        "times_without_zone_left_out": facts.times_without_zone_left_out,
         "domains": dict(facts.domains),
     }
 

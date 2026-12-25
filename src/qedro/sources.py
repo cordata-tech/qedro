@@ -29,7 +29,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -118,18 +118,30 @@ class ReadReport:
     #: `events`. The zone is qedro's assumption and not something the source emitted, so
     #: one of them is a reason (#111).
     times_without_zone: int = 0
+    #: Events whose `eventTime` is missing or cannot be read, copies counted once (#115).
+    #: A window leaves all of them out, and a read without one keeps them all;
+    #: `untimed_left_out` says which. Either is a reason. None only for a snapshot frozen
+    #: before they were counted, where nobody knows.
+    times_unreadable: int | None = 0
+    untimed_left_out: bool = False
+    #: Events without a time zone that the window left out as UTC, although a time zone
+    #: could put them inside it, copies counted once (#115). They are not in `events`, nor
+    #: in `times_without_zone`. None as for `times_unreadable`.
+    times_without_zone_left_out: int | None = 0
 
     @property
     def clean(self) -> bool:
         """Whether the read gives no reason to withhold the mark."""
-        return self.whole and not self.times_without_zone
+        return self.whole and not self.times_without_zone and not self.times_unreadable
 
     @property
     def whole(self) -> bool:
         """Whether the read got everything, each event in one version.
 
         What a command asks before it takes an empty record for a failed read. A time
-        read as UTC withholds the mark, and nothing is missing because of it.
+        read as UTC, or an event kept although its time cannot be read, withholds the
+        mark, and nothing is missing because of it. An event left out because its time is
+        unclear is missing.
         """
         return (
             not self.skipped_records
@@ -137,6 +149,8 @@ class ReadReport:
             and not self.truncated
             and not self.conflicting
             and self.retained_from is None
+            and not self.untimed_left_out
+            and not self.times_without_zone_left_out
         )
 
     def reasons(self) -> list[str]:
@@ -170,6 +184,25 @@ class ReadReport:
             out.append(
                 f"the source gave no time zone for {words.count(n, 'event time')}, "
                 f"so qedro assumed UTC for {words.plural(n, 'it', 'them')}"
+            )
+        if self.times_unreadable:
+            n = self.times_unreadable
+            were = words.plural(n, "it was", "they were")
+            out.append(
+                f"the event time of {words.count(n, 'event')} is missing or cannot be read, "
+                + (
+                    f"so {were} left out of the window"
+                    if self.untimed_left_out
+                    else f"and {were} kept, so when {words.plural(n, 'it', 'they')} "
+                    "happened is unknown"
+                )
+            )
+        if self.times_without_zone_left_out:
+            n = self.times_without_zone_left_out
+            out.append(
+                f"{words.count(n, 'event')} without a time zone {words.plural(n, 'was', 'were')} "
+                "left out of the window because qedro assumed UTC, and another time zone could "
+                f"put {words.plural(n, 'it', 'them')} inside"
             )
         return out
 
@@ -206,6 +239,11 @@ class ReadFacts:
     retained_from: datetime | None
     #: Events whose time named no time zone and was read as UTC (#111).
     times_without_zone: int
+    #: Events whose time is missing or cannot be read, and whether they were left out (#115).
+    times_unreadable: int | None
+    untimed_left_out: bool
+    #: Events the window left out as UTC that a time zone could put inside it (#115).
+    times_without_zone_left_out: int | None
     #: Each domain in scope with the events its activities produced, a declared domain
     #: that produced none included at zero. An orchestration parent's events are not
     #: counted, as it is not an activity (#8). Only the Art. 30 record fills it.
@@ -250,6 +288,9 @@ def read_facts(
         latest=max(times) if times else None,
         retained_from=report.retained_from,
         times_without_zone=report.times_without_zone,
+        times_unreadable=report.times_unreadable,
+        untimed_left_out=report.untimed_left_out,
+        times_without_zone_left_out=report.times_without_zone_left_out,
         domains=tuple(sorted((domains or {}).items())),
     )
 
@@ -338,6 +379,61 @@ def in_window(event: Event, since: datetime | None, until: datetime | None) -> b
     if since is not None and when < utc(since):
         return False
     return until is None or when <= utc(until)
+
+
+#: A `since` and an `until`, either of them open.
+Bounds = tuple[datetime | None, datetime | None]
+
+#: The furthest a time read as UTC can be from the instant the source meant: 12 hours too
+#: early where it meant UTC-12:00, 14 hours too late where it meant UTC+14:00.
+EARLY, LATE = timedelta(hours=12), timedelta(hours=14)
+
+
+def _a_zone_puts_inside(event: Event, since: datetime | None, until: datetime | None) -> bool:
+    """Whether some time zone would put an event that named none inside the window (#115)."""
+    if not event.zone_assumed or event.event_time is None:
+        return False
+    if since is not None and until is not None and utc(since) > utc(until):
+        return False  # nothing is inside this window
+    # The bound and the time are subtracted, because adding hours to a time in year 1 or
+    # 9999 raises.
+    if since is not None and utc(since) - event.event_time > EARLY:
+        return False
+    return until is None or event.event_time - utc(until) <= LATE
+
+
+def _within(
+    events: list[Event],
+    report: ReadReport,
+    since: datetime | None,
+    until: datetime | None,
+    asked: Bounds | None = None,
+) -> list[Event]:
+    """The events the window keeps, counting into *report* those it leaves out only
+    because their time is unclear (#115).
+
+    Every reader ends here, so all of them count alike. *asked* is for a caller whose
+    *since* and *until* are where a record's events began and ended and not what somebody
+    asked for, as :func:`read` says.
+    """
+    if since is None and until is None:
+        return events
+    asked = (since, until) if asked is None else asked
+    kept: list[Event] = []
+    untimed: list[Event] = []
+    unzoned: list[Event] = []
+    for event in events:
+        if in_window(event, since, until):
+            kept.append(event)
+        elif event.event_time is None:
+            (kept if asked == (None, None) else untimed).append(event)
+        elif not in_window(event, *asked) and _a_zone_puts_inside(event, *asked):
+            unzoned.append(event)
+    report.events = len(kept)
+    report.times_unreadable = _distinct(untimed)
+    report.untimed_left_out = bool(untimed)
+    report.times_without_zone_left_out = _distinct(unzoned)
+    return kept
 
 
 # --------------------------------------------------------------------------
@@ -602,6 +698,7 @@ def read_api(
     page_size: int = PAGE_SIZE,
     max_events: int = MAX_EVENTS,
     timeout: float = TIMEOUT,
+    asked: Bounds | None = None,
 ) -> tuple[list[Event], ReadReport]:
     """Read events from a Marquez-compatible lineage API.
 
@@ -655,8 +752,7 @@ def read_api(
             if event is None:
                 report.skipped_records += 1
                 continue
-            if in_window(event, since, until):
-                events.append(event)
+            events.append(event)
 
         # Trust the page rather than the request: a backend that caps `limit`
         # below what was asked would otherwise look like the end of the data.
@@ -673,7 +769,7 @@ def read_api(
         report.truncated = probe is None or bool(probe)
 
     report.events = len(events)
-    return events, report
+    return _within(events, report, since, until, asked), report
 
 
 # --------------------------------------------------------------------------
@@ -844,6 +940,7 @@ def read(
     page_size: int = PAGE_SIZE,
     max_events: int = MAX_EVENTS,
     timeout: float = TIMEOUT,
+    asked: Bounds | None = None,
 ) -> tuple[list[Event], ReadReport]:
     """Read from whichever source ``source`` names.
 
@@ -860,6 +957,12 @@ def read(
 
     Whatever the source, a record identical to one already read is counted once
     and the copies are counted in :attr:`ReadReport.duplicates` (#58).
+
+    *asked* is for reading a source again over the window a record states. A record built
+    without `--since` or `--until` states its first or last event time in its place, and
+    an event is not left out by a bound nobody asked for: *asked* has None there. What is
+    read stays the same but for the events with no readable time, which are kept where
+    nobody asked for either bound, as they were for the record (#115).
     """
     events, report = _read(
         source,
@@ -869,6 +972,7 @@ def read(
         page_size=page_size,
         max_events=max_events,
         timeout=timeout,
+        asked=asked,
     )
     return count_once(events, report)
 
@@ -893,13 +997,13 @@ def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], Re
     one from the Spark job starting and one from the SQL execution (#69).
 
     The times read as UTC are counted here too, over the events kept, so that the
-    count and :attr:`ReadReport.events` are about the same events (#111).
+    count and :attr:`ReadReport.events` are about the same events (#111), and so are the
+    events kept without a readable time (#115).
     """
-    versions: dict[tuple[str, str, str, datetime | None], list[Mapping[str, Any]]] = {}
+    versions: dict[_Key, list[Mapping[str, Any]]] = {}
     kept: list[Event] = []
     for event in events:
-        key = (event.job.key, event.run.run_id, event.event_type, event.event_time)
-        seen = versions.setdefault(key, [])
+        seen = versions.setdefault(_key(event), [])
         if any(raw == event.raw for raw in seen):
             report.duplicates += 1
             continue
@@ -909,7 +1013,30 @@ def count_once(events: list[Event], report: ReadReport) -> tuple[list[Event], Re
         kept.append(event)
     report.events = len(kept)
     report.times_without_zone = sum(e.zone_assumed for e in kept)
+    untimed = sum(e.event_time is None for e in kept)
+    if untimed:  # only where no window left them out, so nothing is overwritten
+        report.times_unreadable = untimed
     return kept, report
+
+
+#: What two versions of one event share.
+_Key = tuple[str, str, str, datetime | None]
+
+
+def _key(event: Event) -> _Key:
+    return (event.job.key, event.run.run_id, event.event_type, event.event_time)
+
+
+def _distinct(events: Iterable[Event]) -> int:
+    """How many events these are when copies count once, by the same comparison as
+    :func:`count_once`. For the events a window left out, whose copies are not in
+    :attr:`ReadReport.duplicates`: that counts copies of events the record is built from."""
+    versions: dict[_Key, list[Mapping[str, Any]]] = {}
+    for event in events:
+        seen = versions.setdefault(_key(event), [])
+        if event.raw not in seen:
+            seen.append(event.raw)
+    return sum(map(len, versions.values()))
 
 
 def _read(
@@ -921,15 +1048,12 @@ def _read(
     page_size: int,
     max_events: int,
     timeout: float,
+    asked: Bounds | None,
 ) -> tuple[list[Event], ReadReport]:
     scheme = source.split("://", 1)[0].lower() if _SCHEME.match(source) else ""
     if scheme in BUCKETS:
         events, report = read_bucket(source)
-        if since is None and until is None:
-            return events, report
-        events = [e for e in events if in_window(e, since, until)]
-        report.events = len(events)
-        return events, report
+        return _within(events, report, since, until, asked), report
 
     if scheme and scheme not in ("http", "https", "kafka"):
         schemes = ", ".join(f"{s}://" for s in BUCKETS)
@@ -940,9 +1064,7 @@ def _read(
 
     if scheme == "kafka":
         events, report = read_kafka(source, since=since, max_events=max_events, timeout=timeout)
-        events = [e for e in events if in_window(e, since, until)]
-        report.events = len(events)
-        return events, report
+        return _within(events, report, since, until, asked), report
 
     if source.startswith(("http://", "https://")):
         return read_api(
@@ -952,14 +1074,11 @@ def _read(
             page_size=page_size,
             max_events=max_events,
             timeout=timeout,
+            asked=asked,
         )
 
     events, report = read_dir(source, recursive=recursive)
-    if since is None and until is None:
-        return events, report
-    events = [e for e in events if in_window(e, since, until)]
-    report.events = len(events)
-    return events, report
+    return _within(events, report, since, until, asked), report
 
 
 #: Settings that would make a Kafka read change something: a consumer group whose

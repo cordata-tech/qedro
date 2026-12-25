@@ -1,0 +1,512 @@
+"""An event whose time qedro cannot place is counted, and withholds the mark (#115).
+
+Three kinds. A time that is missing or cannot be read has no place in a window, so a window
+leaves the event out, and a read without one keeps it. A time without a time zone is read as
+UTC (#111), and near the edge of a window that assumption can leave out an event the source
+meant to be inside. What qedro keeps and leaves out is as it was before; what is new is that
+the record says so, because a record that is silent about it cannot stand on its own
+evidence.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import UTC, datetime, timedelta, timezone
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from qedro import render, signoff, snapshot, sources
+from qedro.__main__ import main
+from qedro.errors import UsageError
+from qedro.sources import read, read_api
+
+from .as_text import as_text
+from .lineage_api import Backend, handler
+from .test_kafka import ADDRESS, Broker, ms
+from .test_times_without_zone import PROJECTIONS, build, formats, raw, read_block, written
+
+SINCE = datetime(2026, 3, 8, tzinfo=UTC)
+UNTIL = datetime(2026, 3, 9, tzinfo=UTC)
+INSIDE = "2026-03-08T10:00:00Z"
+
+#: What a source can put where the time belongs, or leave out.
+UNREADABLE = ["yesterday", "", None, 1772964000, "missing"]
+
+
+def event(at, run, **kwargs):
+    out = raw(at, run, **kwargs)
+    if at == "missing":
+        del out["eventTime"]
+    return out
+
+
+def left_out(n):
+    were = "1 event is missing or cannot be read, so it was"
+    if n > 1:
+        were = f"{n} events is missing or cannot be read, so they were"
+    return f"the event time of {were} left out of the window"
+
+
+def kept(n):
+    if n == 1:
+        return (
+            "the event time of 1 event is missing or cannot be read, and it was kept, "
+            "so when it happened is unknown"
+        )
+    return (
+        f"the event time of {n} events is missing or cannot be read, and they were kept, "
+        "so when they happened is unknown"
+    )
+
+
+def unzoned(n):
+    events, them = ("1 event", "it") if n == 1 else (f"{n} events", "them")
+    return (
+        f"{events} without a time zone {'was' if n == 1 else 'were'} left out of the window "
+        f"because qedro assumed UTC, and another time zone could put {them} inside"
+    )
+
+
+def counts(report):
+    return report.times_unreadable, report.times_without_zone_left_out
+
+
+# -- the four sources ---------------------------------------------------------------
+
+
+def from_directory(raws, tmp_path, monkeypatch, **window):
+    return read(written(tmp_path / "lineage", raws), **window)
+
+
+def from_bucket(raws, tmp_path, monkeypatch, **window):
+    fsspec = pytest.importorskip("fsspec")
+    memory, root = fsspec.filesystem("memory"), f"/{tmp_path.name}"
+    memory.pipe(f"{root}/events.ndjson", "\n".join(map(json.dumps, raws)).encode())
+    reader = sources.read_bucket
+    monkeypatch.setattr(sources, "read_bucket", lambda a: reader(a, filesystem=memory))
+    try:
+        return read(f"gs:/{root}/", **window)
+    finally:
+        memory.rm(root, recursive=True)
+
+
+def from_api(raws, tmp_path, monkeypatch, **window):
+    # Two to a page, so that copies and counts cross from one page into the next.
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler(Backend(raws)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        return read(f"http://127.0.0.1:{server.server_port}", page_size=2, **window)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def from_kafka(raws, tmp_path, monkeypatch, **window):
+    # Stamped by the broker inside the window, whatever the events themselves say.
+    broker = Broker({0: [(ms(8), json.dumps(r).encode()) for r in raws]})
+    reader = sources.read_kafka
+    monkeypatch.setattr(sources, "read_kafka", lambda a, **kw: reader(a, consumer=broker, **kw))
+    return read(ADDRESS, **window)
+
+
+every_source = pytest.mark.parametrize(
+    "from_source",
+    [from_directory, from_bucket, from_api, from_kafka],
+    ids=["directory", "bucket", "api", "kafka"],
+)
+
+
+@every_source
+class TestEverySourceCountsAlike:
+    RAWS = (
+        raw(INSIDE, "r1"),
+        raw("yesterday", "r2"),
+        event("missing", "r3"),
+        raw("yesterday", "r2"),
+        raw("2026-03-07T23:30:00", "r4"),
+        raw("2026-03-07T23:30:00", "r4"),
+        raw("2026-03-01T00:00:00", "r5"),
+    )
+
+    def test_a_window_leaves_them_out_and_counts_each_once(
+        self, from_source, tmp_path, monkeypatch
+    ):
+        events, report = from_source(self.RAWS, tmp_path, monkeypatch, since=SINCE)
+        assert [e.run.run_id for e in events] == ["r1"]
+        assert (report.events, report.duplicates) == (1, 0)
+        assert counts(report) == (2, 1)
+        assert report.reasons() == [left_out(2), unzoned(1)]
+        assert not report.whole and not report.clean
+
+    def test_a_read_without_a_window_keeps_them_and_counts_each_once(
+        self, from_source, tmp_path, monkeypatch
+    ):
+        events, report = from_source(self.RAWS, tmp_path, monkeypatch)
+        assert (len(events), report.events, report.duplicates) == (5, 5, 2)
+        assert counts(report) == (2, 0)
+        assert kept(2) in report.reasons()
+        assert report.whole and not report.clean
+
+
+def test_the_api_reader_counts_them_when_it_is_called_on_its_own():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler(Backend([raw("yesterday", "r1")])))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        events, report = read_api(f"http://127.0.0.1:{server.server_port}", since=SINCE)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (events, report.events, report.times_unreadable) == ([], 0, 1)
+
+
+# -- a time that is missing or cannot be read ----------------------------------------
+
+
+class TestATimeThatCannotBeRead:
+    @pytest.mark.parametrize("at", UNREADABLE, ids=str)
+    @pytest.mark.parametrize("window", [{"since": SINCE}, {"until": UNTIL}], ids=["since", "until"])
+    def test_either_end_of_a_window_leaves_it_out_with_the_count(self, at, window, tmp_path):
+        source = written(tmp_path / "lineage", [raw(INSIDE, "r1"), event(at, "r2")])
+        record = build("ropa", source, **window)
+        assert record.scope.events == 1
+        assert read_block(record)["times_unreadable"] == 1
+        assert record.completeness.reasons == (left_out(1),)
+        statement = dict(record.scope.statement())
+        assert statement["event times"] == (
+            "1 event whose time is missing or cannot be read was left out of the window"
+        )
+
+    @pytest.mark.parametrize("projection", PROJECTIONS)
+    def test_without_a_window_it_is_kept_and_every_projection_withholds_the_mark(
+        self, projection, tmp_path
+    ):
+        timed = [raw(INSIDE, "r1"), raw(INSIDE, "r2")]
+        clean = build(projection, written(tmp_path / "timed", timed))
+        source = written(tmp_path / "lineage", [raw(INSIDE, "r1"), raw("yesterday", "r2")])
+        record = build(projection, source)
+        assert (read_block(record)["events"], read_block(record)["times_unreadable"]) == (2, 1)
+        assert kept(1) in record.completeness.reasons
+        assert kept(1) not in clean.completeness.reasons
+        assert not record.completeness.complete
+
+    @pytest.mark.parametrize("projection", PROJECTIONS)
+    def test_every_format_gives_the_count_and_the_reason(self, projection, tmp_path):
+        raws = [raw(INSIDE, "r1"), raw("yesterday", "r2"), event("missing", "r3")]
+        record = build(projection, written(tmp_path / "lineage", raws))
+        for fmt, out in formats(record).items():
+            said = as_text(out)
+            assert "2 events whose time is missing or cannot be read were kept" in said, fmt
+            assert kept(2) in said, fmt
+
+    def test_a_record_with_no_time_at_all_does_not_earn_the_mark(self, tmp_path):
+        record = build("ropa", written(tmp_path / "lineage", [raw("yesterday", "r1")]))
+        assert (record.scope.since, record.scope.until) == (None, None)
+        assert record.completeness.reasons == (kept(1),)
+
+
+# -- a time without a time zone, at the edge of the window ----------------------------
+
+
+class TestATimeWithoutAZoneAtTheEdge:
+    """The source meant some instant from 14 hours before the time read as UTC, if it is at
+    UTC+14:00, to 12 hours after it, if it is at UTC-12:00."""
+
+    @pytest.mark.parametrize(
+        ("at", "n"),
+        [
+            ("2026-03-07T23:59:59", 1),
+            ("2026-03-07T12:00:00", 1),  # midnight UTC exactly, from UTC-12:00
+            ("2026-03-07T11:59:59", 0),
+            ("2026-03-09T00:00:01", 1),
+            ("2026-03-09T14:00:00", 1),  # midnight UTC exactly, from UTC+14:00
+            ("2026-03-09T14:00:01", 0),
+        ],
+    )
+    def test_it_counts_where_a_time_zone_could_put_it_inside(self, at, n, tmp_path):
+        source = written(tmp_path / "lineage", [raw(INSIDE, "r1"), raw(at, "r2")])
+        record = build("ropa", source, since=SINCE, until=UNTIL)
+        assert record.scope.events == 1
+        assert read_block(record)["times_without_zone_left_out"] == n
+        assert read_block(record)["times_without_zone"] == 0
+        assert record.completeness.reasons == ((unzoned(1),) if n else ())
+        assert ("window edge" in dict(record.scope.statement())) == bool(n)
+
+    @pytest.mark.parametrize("projection", PROJECTIONS)
+    def test_every_format_gives_the_count_and_the_reason(self, projection, tmp_path):
+        source = written(
+            tmp_path / "lineage", [raw(INSIDE, "r1"), raw("2026-03-07T23:30:00", "r2")]
+        )
+        record = build(projection, source, since=SINCE)
+        assert not record.completeness.complete
+        for fmt, out in formats(record).items():
+            said = as_text(out)
+            assert unzoned(1) in said, fmt
+            assert (
+                "1 event without a time zone was left out when read as UTC, and another time "
+                "zone could put it inside the window"
+            ) in said, fmt
+
+    @pytest.mark.parametrize("zone", ["Z", "+00:00", "-05:00"])
+    def test_a_time_with_a_zone_is_left_out_without_a_word(self, zone, tmp_path):
+        source = written(
+            tmp_path / "lineage", [raw(INSIDE, "r1"), raw(f"2026-03-07T18:30:00{zone}", "r2")]
+        )
+        record = build("ropa", source, since=SINCE)
+        assert record.completeness.complete
+        assert read_block(record)["times_without_zone_left_out"] == 0
+
+    @pytest.mark.parametrize("at", ["0001-01-01T00:00:00", "9999-12-31T23:59:59"])
+    @pytest.mark.parametrize("hours", [-14, 0, 14])
+    def test_a_time_at_the_end_of_the_calendar_never_raises(self, at, hours, tmp_path):
+        source = written(tmp_path / "lineage", [raw(at, "r1")])
+        zone = timezone(timedelta(hours=hours))
+        for bound in (datetime(1, 1, 2, tzinfo=zone), datetime(9999, 12, 30, tzinfo=zone)):
+            read(source, since=bound)
+            read(source, until=bound)
+            read(source, since=bound, until=bound)
+
+    def test_no_time_zone_puts_an_event_into_a_window_that_ends_before_it_starts(self, tmp_path):
+        source = written(tmp_path / "lineage", [raw("2026-03-08T12:00:00", "r1")])
+        _, report = read(source, since=UNTIL, until=SINCE)
+        assert (report.events, counts(report)) == (0, (0, 0))
+
+
+# -- copies ---------------------------------------------------------------------------
+
+
+class TestCopies:
+    @pytest.mark.parametrize("at", ["yesterday", "missing", "2026-03-07T23:30:00"])
+    def test_a_copy_left_out_counts_once_and_is_no_duplicate_of_the_record(self, at, tmp_path):
+        source = written(tmp_path / "lineage", [raw(INSIDE, "r1"), *[event(at, "r2")] * 3])
+        _, report = read(source, since=SINCE)
+        assert sum(counts(report)) == 1
+        assert report.duplicates == 0
+
+    @pytest.mark.parametrize("at", ["yesterday", "2026-03-07T23:30:00"])
+    def test_two_versions_of_one_event_are_not_copies(self, at, tmp_path):
+        raws = [raw(at, "r1"), raw(at, "r1", purpose="fraud-detection")]
+        _, report = read(written(tmp_path / "lineage", raws), since=SINCE)
+        assert sum(counts(report)) == 2
+
+    def test_a_copy_kept_counts_once(self, tmp_path):
+        _, report = read(written(tmp_path / "lineage", [raw("yesterday", "r1")] * 2))
+        assert (report.events, report.duplicates, report.times_unreadable) == (1, 1, 1)
+        assert report.whole and not report.clean
+
+
+# -- a read that lost every event -------------------------------------------------------
+
+
+class TestEveryEventLeftOut:
+    RAWS = (raw("yesterday", "r1"), raw("2026-03-07T23:30:00", "r2"))
+
+    @pytest.mark.parametrize("command", ["ropa", "quality", "events"])
+    @pytest.mark.parametrize(
+        ("which", "why"), [([0], left_out(1)), ([1], unzoned(1))], ids=["unreadable", "no zone"]
+    )
+    def test_is_a_failed_read_with_its_reason(self, command, which, why, tmp_path, capsys):
+        source = written(tmp_path / "lineage", [self.RAWS[i] for i in which])
+        out = tmp_path / "record.json"
+        to = [] if command == "events" else ["--out", str(out)]
+        assert main([command, source, "--since", "2026-03-08T00:00:00Z", *to]) == 1
+        said = capsys.readouterr()
+        assert why in said.err
+        assert "∎" not in said.out
+        assert not out.exists()
+
+    @pytest.mark.parametrize("command", ["ropa", "quality"])
+    def test_an_event_that_no_time_zone_puts_inside_is_no_failure(self, command, tmp_path):
+        source = written(tmp_path / "lineage", [raw("2026-03-01T00:00:00", "r1")])
+        out = tmp_path / "record.json"
+        assert main([command, source, "--since", "2026-03-08T00:00:00Z", "--out", str(out)]) == 0
+        assert out.exists()
+
+    @pytest.mark.parametrize("command", ["ropa", "quality"])
+    def test_a_record_that_lists_nothing_is_written_where_the_event_was_kept(
+        self, command, tmp_path
+    ):
+        source = written(tmp_path / "lineage", [raw("yesterday", "r1", datasets=False)])
+        out = tmp_path / "record.json"
+        assert main([command, source, "--out", str(out)]) == 0
+        assert kept(1) in json.loads(out.read_text(encoding="utf-8"))["reasons"]
+
+
+@pytest.mark.parametrize(
+    ("window", "lead", "why"),
+    [
+        ([], "The read used every record it found. The event time of 1 event", kept(1)),
+        (["--since", "2026-03-08"], "The read was not complete: the event time", left_out(1)),
+    ],
+    ids=["kept", "left out"],
+)
+def test_the_workbook_of_a_job_says_whether_the_read_was_complete(window, lead, why, tmp_path):
+    from openpyxl import load_workbook
+
+    source = written(tmp_path / "lineage", [raw(INSIDE, "r1"), raw("yesterday", "r2")])
+    out = tmp_path / "load.xlsx"
+    assert main(["events", source, "--for", "acme.crm/load", *window, "--out", str(out)]) == 0
+    said = load_workbook(out)["Runs"]["A3"].value
+    assert said.startswith(lead)
+    assert why[1:] in said
+
+
+# -- approvals and snapshots -------------------------------------------------------------
+
+
+def approved(tmp_path, raws, *window, later=()):
+    """A record of *raws*, approved with a snapshot once *later* has arrived as well."""
+    source = written(tmp_path / "lineage", raws)
+    record = tmp_path / "ropa.json"
+    config = tmp_path / "qedro.yaml"
+    config.write_text("controller: ACME GmbH\n", encoding="utf-8")
+    using = ["--config", str(config)]
+    assert main(["ropa", source, *window, *using, "--out", str(record)]) == 0
+    written(tmp_path / "lineage", [*raws, *later])
+    assert main(["sign", str(record), "--as", "Max", "--state", "for sign-off", *using]) == 0
+    sign = ["sign", str(record), "--as", "Erika", "--state", "approved", *using]
+    return record, main([*sign, "--freeze", source])
+
+
+def manifest_path(record):
+    entry = signoff.load(signoff.sidecar(record)).entries[-1]
+    return signoff.sidecar(record).parent / entry.snapshot.manifest
+
+
+def reproduced(record, tmp_path):
+    out = tmp_path / "again.json"
+    assert main(["reproduce", str(record), "--out", str(out)]) == 0
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+UNCLEAR = (
+    raw(INSIDE, "r1"),
+    raw("2026-03-08T12:00:00Z", "r2"),
+    raw("yesterday", "r3", purpose="fraud-detection"),
+    raw("2026-03-07T23:30:00", "r4"),
+)
+
+
+class TestASnapshot:
+    @pytest.mark.parametrize(
+        "window",
+        [
+            ["--since", "2026-03-08T00:00:00Z"],
+            ["--until", "2026-03-08T12:00:00Z"],
+            ["--since", "2026-03-08T00:00:00Z", "--until", "2026-03-09T00:00:00Z"],
+            # The very times of the first and last event, which a record built without a
+            # window states too.
+            ["--since", INSIDE, "--until", "2026-03-08T12:00:00Z"],
+        ],
+        ids=["since", "until", "both", "at the first and last event"],
+    )
+    def test_gives_the_record_again_with_the_counts_of_what_was_left_out(self, window, tmp_path):
+        record, status = approved(tmp_path, UNCLEAR, *window)
+        assert status == 0
+        before = json.loads(record.read_text(encoding="utf-8"))
+        again = reproduced(record, tmp_path)
+        assert left_out(1) in again["reasons"]
+        assert again["reasons"] == before["reasons"]
+        for count in ("times_unreadable", "times_without_zone_left_out", "events"):
+            assert again["scope"]["read"][count] == before["scope"]["read"][count]
+
+    @pytest.mark.parametrize("raws", [UNCLEAR, UNCLEAR[2:3]], ids=["among others", "alone"])
+    def test_of_a_read_without_a_window_keeps_the_event_and_counts_it_once(self, raws, tmp_path):
+        record, status = approved(tmp_path, raws)
+        assert status == 0
+        path = manifest_path(record)
+        held = (path.parent / "events.ndjson").read_text(encoding="utf-8")
+        assert "yesterday" in held
+        said = json.loads(path.read_text(encoding="utf-8"))["read"]
+        assert said["times_unreadable_left_out"] == 0
+        again = reproduced(record, tmp_path)
+        assert again["scope"]["read"]["times_unreadable"] == 1
+        assert kept(1) in again["reasons"]
+
+    def test_of_a_deployer_view_does_the_same(self, tmp_path):
+        record, status = approved(tmp_path, UNCLEAR, "--view", "deployer")
+        assert status == 0
+        assert kept(1) in reproduced(record, tmp_path)["reasons"]
+
+    def test_an_event_that_arrived_after_the_record_is_not_one_its_window_left_out(self, tmp_path):
+        # Without --until the record states its last event's time as the end of its window,
+        # and a source that writes no time zone goes on after it. Nobody asked to leave
+        # those events out, so they are no reason, and the record can still be frozen.
+        raws = [raw("2026-03-08T10:00:00", "r1"), raw("2026-03-08T12:00:00", "r2")]
+        for i, window in enumerate(([], ["--since", "2026-03-08"])):
+            home = tmp_path / str(i)
+            home.mkdir()
+            later = [raw("2026-03-08T13:00:00", "r3")]
+            record, status = approved(home, raws, *window, later=later)
+            assert status == 0
+            assert json.loads(manifest_path(record).read_text(encoding="utf-8"))["events"] == 2
+            reproduced(record, home)
+
+    @pytest.mark.parametrize("window", [[], ["--since", "2026-03-08"]], ids=["kept", "left out"])
+    def test_a_source_that_lost_such_an_event_no_longer_gives_the_record(self, window, tmp_path):
+        record, _ = approved(tmp_path, UNCLEAR, *window)
+        source = written(tmp_path / "lineage", UNCLEAR[:2])
+        inputs = snapshot.Inputs(config=tmp_path / "qedro.yaml")
+        with pytest.raises(UsageError, match="the reasons the mark is withheld differ"):
+            snapshot.freeze(record, source, inputs)
+
+
+class TestAManifestFromBefore:
+    """Written before the two counts existed, so nobody counted, and the record approved
+    then said nothing about it."""
+
+    def test_says_that_nobody_counted_rather_than_that_there_were_none(self):
+        old = {"skipped_records": 0, "unreadable": [], "truncated": False, "retained_from": None}
+        carried = snapshot.Read.from_json(old)
+        assert carried.times_unreadable_left_out is None
+        assert carried.times_without_zone_left_out is None
+        report = sources.ReadReport()
+        carried.onto(report)
+        assert counts(report) == (None, None)
+        assert report.reasons() == []
+
+    @pytest.mark.parametrize(
+        ("raws", "window"),
+        [
+            (UNCLEAR, ["--since", "2026-03-08T00:00:00Z"]),
+            (UNCLEAR[2:3], []),
+            (UNCLEAR[:2], []),
+        ],
+        ids=["left out", "kept", "every time clear"],
+    )
+    def test_reproduces_the_record_as_it_was_approved(self, raws, window, tmp_path):
+        """What the earlier qedro wrote: the same record without the reasons, and the same
+        manifest without the counts."""
+        record, status = approved(tmp_path, raws, *window)
+        assert status == 0
+        payload = json.loads(record.read_text(encoding="utf-8"))
+        payload["reasons"], payload["complete"] = [], True
+        path = manifest_path(record)
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        del manifest["read"]["times_unreadable_left_out"]
+        del manifest["read"]["times_without_zone_left_out"]
+        manifest["record"]["record_sha256"] = signoff.digest(payload)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        rebuilt = snapshot.rebuild(path)
+        assert rebuilt.same
+        said = rebuilt.payload["scope"]["read"]
+        assert (said["times_unreadable"], said["times_without_zone_left_out"]) == (None, None)
+
+
+def test_an_approval_from_before_is_needed_again(tmp_path):
+    source = written(tmp_path / "lineage", UNCLEAR[1:3])
+    new = json.loads(render.json(build("ropa", source)))
+    old = {**new, "complete": True, "reasons": []}
+    assert signoff.digest(old) != signoff.digest(new)
+
+
+@pytest.mark.parametrize("projection", PROJECTIONS)
+def test_a_read_with_every_time_clear_gives_both_counts_as_zero(projection, tmp_path):
+    clear = [raw(INSIDE, "r1"), raw("2026-03-01T00:00:00Z", "r2")]
+    record = build(projection, written(tmp_path / "lineage", clear), since=SINCE)
+    said = read_block(record)
+    assert (said["times_unreadable"], said["times_without_zone_left_out"]) == (0, 0)
+    assert not {"event times", "window edge"} & set(dict(record.scope.statement()))
+    reasons = " ".join(record.completeness.reasons)
+    assert "event time" not in reasons and "time zone" not in reasons
