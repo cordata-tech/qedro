@@ -8,8 +8,11 @@ it stood when it was approved, or show an auditor the runs behind one activity.
 `qedro sign --state approved --freeze SOURCE` keeps them. It reads *SOURCE* again over
 the record's own window, builds the record again with the same inputs, and freezes
 only when that gives the record being approved, by the same hash the sign-off makes
-(`signoff.digest`). A source that no longer gives it, because the backend expired
-events or received late ones, is refused with what differs, and nothing is written.
+(`signoff.digest`), from at least as many events as the record counts: the hash covers no
+number of events, so a source that lost one of several runs of a job would give it too. A
+source that does not, because the backend expired events or received late ones, is refused
+with what differs, and nothing is written. Events that were lost while as many others
+arrived in the window are not noticed where the record states the same.
 The snapshot is then a directory beside the record:
 
 - `events.ndjson`: every event the record was built from, as the source holds it;
@@ -72,6 +75,7 @@ from . import config as config_module
 from . import references as references_module
 from .errors import UsageError
 from .sources import Bounds, ReadReport, read, utc
+from .words import count
 
 #: The manifest's format, raised when a qedro that reads the one before could not read the
 #: new one. A field added beside the others does not raise it: an earlier qedro reads the
@@ -297,6 +301,21 @@ def _view(payload: Mapping[str, Any]) -> str:
     return kind.split("/", 1)[1]
 
 
+def _short(payload: Mapping[str, Any], report: ReadReport) -> tuple[int, int] | None:
+    """How many events a read gave and how many the record counts, where it gave fewer.
+
+    A record from before 0.26.0 has no `scope.read`. Its `scope.events` counts every copy
+    of an event, so the copies this read set aside are counted for it as well. None where
+    the record has no number to compare.
+    """
+    scope = payload.get("scope") or {}
+    found = scope.get("read") or {}
+    counted, given = found.get("events"), report.events
+    if "events" not in found:
+        counted, given = scope.get("events"), report.events + report.duplicates
+    return (given, counted) if isinstance(counted, int) and given < counted else None
+
+
 def differences(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     """What a sign-off covers that differs between two records, in phrases."""
     a, b = signoff.statements(before), signoff.statements(after)
@@ -381,7 +400,8 @@ def home(record: str | Path) -> Path:
 
 def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
     """Build *record* again from *source* and *inputs*, and stage a snapshot of what
-    it was built from when that gives the same record, by its covered hash."""
+    it was built from when that gives the same record, by its covered hash, from no fewer
+    events than the record counts."""
     payload = signoff.read_record(record)
     view = _view(payload)
     since, until = window(payload)
@@ -392,7 +412,7 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
     for asked in _asked(payload):
         events, report = read(source, since=since, until=until, asked=asked)
         rebuilt = payload_of(loaded.build(events, report, since=since, until=until, view=view))
-        if signoff.digest(rebuilt) == signoff.digest(payload):
+        if signoff.digest(rebuilt) == signoff.digest(payload) and not _short(payload, report):
             break
         others.append((differences(payload, rebuilt), report))
     else:
@@ -451,29 +471,44 @@ def _refusal(
     the source it does not know, so that is said as a possibility.
     """
     listed = set(payload.get("reasons") or ())
+    stated = (payload.get("scope") or {}).get("read") or {}
+    uncounted = [
+        o
+        for o in others
+        if stated.get("times_unreadable") is None
+        and (o[1].times_unreadable or o[1].times_without_zone_left_out)
+    ]
     # The read that came closest, and of two as close the later, which asked for less and so
-    # saw more of the source.
+    # saw more of the source. Where the record's qedro did not count events with an unclear
+    # time, only the reads that found some say what stands in the way.
     what, report = min(
-        reversed(others),
+        reversed(uncounted or others),
         key=lambda o: (len(o[0]), len(listed.symmetric_difference(o[1].reasons()))),
     )
-    said = (
-        f"{source} does not give {Path(record).name} as it stands, so it cannot be frozen: "
-        f"{'; '.join(what) or 'what it states differs'}. "
-    )
-    stated = (payload.get("scope") or {}).get("read") or {}
-    if stated.get("times_unreadable") is None and any(
-        r.times_unreadable or r.times_without_zone_left_out for _, r in others
-    ):
+    short = _short(payload, report)
+    said = f"{source} does not give {Path(record).name} as it stands, so it cannot be frozen"
+    if what or not short:
+        said += f": {'; '.join(what) or 'what it states differs'}"
+    said += ". "
+    if short:
+        said += f"The source gives {count(short[0], 'event')} and the record counts "
+        said += f"{short[1]}. "
+    if uncounted:
         return said + (
             "The record was written by a qedro that did not count events with an unclear time, "
             "and the source gives some, which this qedro counts: build it again with "
-            "`qedro ropa` and have it approved again"
+            "`qedro ropa` and have it approved again. The source may also hold other events "
+            "than when the record was built"
         )
     new = [r for r in report.reasons() if r not in listed]
     if new:
         reasons = "a reason" if len(new) == 1 else "reasons"
         said += f"Read now, the source gives {reasons} the record does not: {'; '.join(new)}. "
+    if not what and short:
+        return said + (
+            "It may have lost events the record was built from: freeze from a source that still "
+            "holds them, or build the record again with `qedro ropa` and have that one approved"
+        )
     return said + (
         "The source may hold other events than when the record was built, or the record may "
         "have been built with other inputs or by another version of qedro; "

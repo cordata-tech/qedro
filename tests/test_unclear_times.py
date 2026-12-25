@@ -304,16 +304,26 @@ class TestCopies:
 
 
 class TestEveryEventLeftOut:
-    RAWS = (raw("yesterday", "r1"), raw("2026-03-07T23:30:00", "r2"))
+    RAWS = (
+        raw("yesterday", "r1"),
+        raw("2026-03-07T23:30:00", "r2"),
+        raw("2026-01-05T10:00:00Z", "r3"),
+    )
 
-    @pytest.mark.parametrize("command", ["ropa", "quality", "events"])
+    @pytest.mark.parametrize("command", ["ropa", "quality", "events", "rules"])
     @pytest.mark.parametrize(
-        ("which", "why"), [([0], left_out(1)), ([1], unzoned(1))], ids=["unreadable", "no zone"]
+        ("which", "why"),
+        [([0], left_out(1)), ([1], unzoned(1)), ([0, 2], left_out(1))],
+        ids=["unreadable", "no zone", "beside one certainly outside"],
     )
     def test_is_a_failed_read_with_its_reason(self, command, which, why, tmp_path, capsys):
         source = written(tmp_path / "lineage", [self.RAWS[i] for i in which])
         out = tmp_path / "record.json"
         to = [] if command == "events" else ["--out", str(out)]
+        if command == "rules":  # which reads nothing without a configuration
+            config = tmp_path / "qedro.yaml"
+            config.write_text("controller: ACME GmbH\n", encoding="utf-8")
+            to += ["--config", str(config)]
         assert main([command, source, "--since", "2026-03-08T00:00:00Z", *to]) == 1
         said = capsys.readouterr()
         assert why in said.err
@@ -484,7 +494,9 @@ def windowing(kind, raws, monkeypatch):
 
         def topic(address, *, since, **kwargs):
             starts.append(since)
-            broker = Broker({0: sorted(map(stamped, held))})
+            # What the topic lost was its oldest, whose offsets no message gets again.
+            gone = max(0, len(raws) - len(held))
+            broker = Broker({0: sorted(map(stamped, held))}, low={0: gone})
             return reader(address, since=since, consumer=broker, **kwargs)
 
         monkeypatch.setattr(sources, "read_kafka", topic)
@@ -567,6 +579,116 @@ class TestAFreezeFromASourceThatAppliesTheWindowItself:
         assert "Read now, the source gives a reason the record does not: stopped after" in said
 
 
+@contextlib.contextmanager
+def source_of(kind, raws, tmp_path, monkeypatch):
+    """The address of a source of *kind* that holds *raws*, and a function that puts others
+    in their place."""
+    if kind == "directory":
+        yield (
+            written(tmp_path / "lineage", raws),
+            lambda others: written(tmp_path / "lineage", others),
+        )
+    elif kind == "bucket":
+        memory = pytest.importorskip("fsspec").filesystem("memory")
+        root, reader = f"/{tmp_path.name}", sources.read_bucket
+
+        def put(records):
+            memory.pipe(f"{root}/events.ndjson", "\n".join(map(json.dumps, records)).encode())
+
+        monkeypatch.setattr(sources, "read_bucket", lambda a: reader(a, filesystem=memory))
+        put(raws)
+        try:
+            yield f"gs:/{root}/", put
+        finally:
+            memory.rm(root, recursive=True)
+    else:
+        with windowing(kind, raws, monkeypatch) as (address, held, _):
+            yield address, lambda others: held.__setitem__(slice(None), others)
+
+
+@pytest.mark.parametrize("kind", ["directory", "bucket", "api", "kafka"])
+class TestAFreezeHoldsAsManyEventsAsTheRecordCounts:
+    """What a sign-off covers has no number of events, so a source that lost one of several
+    runs of a job still gives a record that states the same."""
+
+    RUNS = (
+        raw("2026-03-08T10:00:00Z", "r1"),
+        raw("2026-03-08T11:00:00Z", "r2"),
+        raw("2026-03-08T12:00:00Z", "r3"),
+    )
+
+    @pytest.mark.parametrize("window", [[], ["--since", "2026-03-08"]], ids=["all", "since"])
+    def test_a_source_that_lost_one_is_refused_with_both_numbers(
+        self, window, kind, tmp_path, monkeypatch, capsys
+    ):
+        # A copy of another event does not stand in for the one that is gone.
+        raws = [*self.RUNS, self.RUNS[2]]
+        with source_of(kind, raws, tmp_path, monkeypatch) as (address, put):
+            record, status = approve(tmp_path, address, *window, between=lambda _: put(raws[1:]))
+        assert status == 2
+        said = capsys.readouterr().err
+        assert "The source gives 2 events and the record counts 3." in said
+        if kind != "kafka" or not window:  # a topic also says that its retention cut the window
+            assert "differ" not in said
+        assert not snapshot.home(record).exists()
+
+    def test_an_unchanged_one_is_frozen_with_copies_and_events_left_out(
+        self, kind, tmp_path, monkeypatch
+    ):
+        raws = [*self.RUNS, self.RUNS[1], raw("yesterday", "r4"), raw("2026-03-01T00:00:00Z", "r5")]
+        with source_of(kind, raws, tmp_path, monkeypatch) as (address, _):
+            record, status = approve(tmp_path, address, "--since", "2026-03-08")
+        assert status == 0
+        assert json.loads(manifest_path(record).read_text(encoding="utf-8"))["events"] == 3
+
+    def test_one_that_received_more_is_frozen(self, kind, tmp_path, monkeypatch):
+        late = raw("2026-03-08T11:30:00Z", "late")
+        with source_of(kind, self.RUNS, tmp_path, monkeypatch) as (address, put):
+            _, status = approve(tmp_path, address, between=lambda _: put([*self.RUNS, late]))
+        assert status == 0
+
+
+def before_0_26(record, copies=0):
+    """*record* as a qedro before 0.26.0 wrote it: nothing on the read, and each copy of an
+    event among the events it counts."""
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    del payload["scope"]["read"]
+    payload["scope"]["events"] += copies
+    record.write_text(json.dumps(payload), encoding="utf-8")
+
+
+class TestFreezingARecordThatSaysNothingOfItsRead:
+    RUNS = TestAFreezeHoldsAsManyEventsAsTheRecordCounts.RUNS
+    RAWS = (*RUNS, RUNS[2])
+
+    def test_goes_ahead_from_a_source_that_holds_the_same_copies(self, tmp_path):
+        source = written(tmp_path / "lineage", self.RAWS)
+        assert approve(tmp_path, source, between=lambda r: before_0_26(r, copies=1))[1] == 0
+
+    def test_is_refused_from_a_source_that_lost_an_event(self, tmp_path, capsys):
+        source = written(tmp_path / "lineage", self.RAWS)
+
+        def lose_one(record):
+            before_0_26(record, copies=1)
+            written(tmp_path / "lineage", self.RAWS[1:])
+
+        assert approve(tmp_path, source, between=lose_one)[1] == 2
+        assert "The source gives 3 events and the record counts 4." in capsys.readouterr().err
+
+    @pytest.mark.parametrize("count", [None, "3"], ids=["missing", "not a number"])
+    def test_goes_ahead_where_no_number_can_be_compared(self, count, tmp_path):
+        def forget(record):
+            before_0_26(record)
+            payload = json.loads(record.read_text(encoding="utf-8"))
+            payload["scope"]["events"] = count
+            if count is None:
+                del payload["scope"]["events"]
+            record.write_text(json.dumps(payload), encoding="utf-8")
+
+        source = written(tmp_path / "lineage", self.RUNS)
+        assert approve(tmp_path, source, between=forget)[1] == 0
+
+
 def drop_the_reasons(payload):
     """What *payload* said before #115 gave a reason for an unclear time."""
     new = (kept(1), left_out(1), unzoned(1))
@@ -585,7 +707,7 @@ def from_an_earlier_qedro(record):
 
 class TestFreezingARecordFromAnEarlierQedro:
     @pytest.mark.parametrize("window", [[], ["--since", "2026-03-08"]], ids=["kept", "left out"])
-    def test_says_to_build_it_again_and_blames_no_change_of_the_source(
+    def test_says_to_build_it_again_and_that_the_source_may_have_changed_too(
         self, window, tmp_path, capsys
     ):
         source = written(tmp_path / "lineage", UNCLEAR[:3])
@@ -594,7 +716,20 @@ class TestFreezingARecordFromAnEarlierQedro:
         said = capsys.readouterr().err
         assert "written by a qedro that did not count events with an unclear time" in said
         assert "build it again with `qedro ropa` and have it approved again" in said
-        assert "may hold other events" not in said
+        assert "The source may also hold other events than when the record was built" in said
+        assert "the record counts" not in said
+
+    @pytest.mark.parametrize("kind", ["api", "kafka"])
+    def test_does_so_for_a_source_that_leaves_the_unclear_event_out_itself(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        """Asked for the stated window, it gives the same record from one event less."""
+        with windowing(kind, UNCLEAR[:3], monkeypatch) as (address, _, _):
+            _, status = approve(tmp_path, address, between=from_an_earlier_qedro)
+        assert status == 2
+        said = capsys.readouterr().err
+        assert "build it again with `qedro ropa` and have it approved again" in said
+        assert "the record counts" not in said  # the source does give all three
 
     def test_goes_ahead_where_every_time_is_clear(self, tmp_path):
         source = written(tmp_path / "lineage", UNCLEAR[:2])

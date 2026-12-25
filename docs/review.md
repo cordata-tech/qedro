@@ -277,14 +277,20 @@ $ qedro sign record.json --as "Erika Mustermann" --state approved --config qedro
 
 The freeze reads `SOURCE` again over the window the record states, builds the record
 again from those events with the same configuration, vocabulary, declared activities
-and tag exports, and goes ahead only when the rebuilt record states the same as the one
-being approved, by the hash a sign-off makes. When the backend has expired events or
-received late ones in the window, the freeze is refused, naming the activities that
-differ, and neither the approval nor a snapshot is written. It is also refused for a record
-that 0.58.2 or earlier wrote from events [whose time is unclear](sources.md), because qedro
-now counts them: build that record again and have it approved again. Pass `--vocabulary`,
-`--activities` and `--tags` as they were given to `qedro ropa`; the configuration is
-found as `qedro ropa` finds it.
+and tag exports, and goes ahead only when two things hold. The rebuilt record states the
+same as the one being approved, by the hash a sign-off makes, and the source gives at least
+as many events as the record counts in `scope.read.events`, or in `scope.events` when a
+version before 0.26.0 wrote it. The number is compared because the hash covers none:
+without one of several runs of a job, a record can state the same.
+When the backend has expired events, or received late ones that change what the record
+states, the freeze is refused, naming the activities that differ or both numbers, and
+neither the approval nor a snapshot is written. A loss is not noticed when at least as many
+late events in the window make up for it in number and the record still states the same. The
+snapshot then holds the late events and lacks the lost ones. The freeze is also refused for
+a record that 0.58.2 or earlier wrote from events [whose time is unclear](sources.md),
+because qedro now counts them: build that record again and have it approved again. Pass
+`--vocabulary`, `--activities` and `--tags` as they were given to `qedro ropa`; the
+configuration is found as `qedro ropa` finds it.
 
 The snapshot is a directory, `record.snapshots/<id>/`, holding the events as the
 source held them in `events.ndjson`, a copy of each document the build read, and
@@ -311,12 +317,15 @@ records: records that were not usable events, files it could not read, a read st
 the event limit, a Kafka topic whose retention had deleted the start of the window, events
 the window left out because [their time is unclear](sources.md). Each of those withholds
 the mark, so the manifest states them and a rebuild adds them to its own read, which gives
-it the same reasons. A snapshot frozen by 0.58.2 or earlier has no count of the events with
-an unclear time, and it can lack events the record was built from: for a record built
-without a window, the freeze left out those whose time is missing or cannot be read. It
-gives the record as it was approved, and `qedro reproduce` prints a line saying that such
-events were not counted. The rebuilt record has `null` for `times_unreadable` and
-`times_without_zone_left_out` in `scope.read`.
+it the same reasons.
+
+A snapshot frozen by 0.58.2 or earlier can lack events the record was built from, because
+the freeze did not compare their number. It can lack events the source had lost since, which
+`qedro reproduce` does not say. For a record built without a window it also lacks the events
+whose time is missing or cannot be read. Such a snapshot has no count of the events with an
+unclear time, and `qedro reproduce` prints a line saying so. It gives the record as it was
+approved, with `null` for `times_unreadable` and `times_without_zone_left_out` in
+`scope.read`.
 
 **A snapshot copies the events, and events can carry personal data** in their facets:
 dataset and column names, SQL, sometimes values. A snapshot is written only when the

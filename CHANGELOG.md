@@ -47,12 +47,19 @@ before `1.0`.
   neither. The scope statement and the reasons now say how many there were and whether they
   were left out or kept. They also say how many events without a time zone the window left
   out as UTC although another time zone could put them inside it. An approval of a record
-  built from such a read is needed again. When every event was left out for one of these
-  reasons, `qedro ropa`, `qedro quality`, `qedro events` and `qedro rules` give the reasons
-  and exit with 1. They exited with 0 before, and the first two wrote an empty record.
-  `scope.read` in the JSON has the counts as `times_unreadable` and
-  `times_without_zone_left_out`, zero included, and other records change only by these two
-  fields.
+  built from such a read is needed again. When the window leaves nothing to report on and
+  at least one event was left out for one of these reasons, `qedro ropa`, `qedro quality`,
+  `qedro events` and `qedro rules` give the reasons and exit with 1. They exited with 0
+  before, and the first two wrote an empty record. `scope.read` in the JSON has the counts
+  as `times_unreadable` and `times_without_zone_left_out`, zero included, and other records
+  change only by these two fields.
+- `qedro sign --freeze` refuses a source that gives fewer events than the record counts, and
+  says both numbers (#115). Until now it could freeze a snapshot without events the record
+  was built from, when a directory, a bucket or an API had lost them since and the rest
+  still gave a record that states the same, although the documentation said it would refuse.
+  A snapshot frozen by an earlier version can lack such events, and `qedro reproduce` does
+  not say so. The number of events in a snapshot is `events` in its `manifest.json`, to
+  compare with `scope.read.events` in the record.
 - A snapshot from `qedro sign --freeze` carries the counts of the events its window left out,
   so `qedro reproduce` gives the same reasons (#115). For a record built without a window it
   now keeps the events whose time cannot be read, which it left out without saying so.
