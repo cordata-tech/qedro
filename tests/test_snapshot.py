@@ -97,7 +97,7 @@ class TestFreezingAtApproval:
         # The same jobs, with no `processing` facet: what each one states changed.
         assert approve(record, "demo/lineage") == 2
         said = capsys.readouterr().err
-        assert "no longer gives ropa.json as it stands" in said
+        assert "does not give ropa.json as it stands" in said
         assert "changed: acme.billing/dunning-weekly, acme.billing/invoices-nightly" in said
         assert entries(record)[-1].state == "for sign-off"
         assert not (tmp_path / "ropa.snapshots").exists()

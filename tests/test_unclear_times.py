@@ -10,6 +10,9 @@ evidence.
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import hashlib
 import json
 import threading
 from datetime import UTC, datetime, timedelta, timezone
@@ -20,6 +23,7 @@ import pytest
 from qedro import render, signoff, snapshot, sources
 from qedro.__main__ import main
 from qedro.errors import UsageError
+from qedro.events import parse_event
 from qedro.sources import read, read_api
 
 from .as_text import as_text
@@ -358,12 +362,23 @@ def test_the_workbook_of_a_job_says_whether_the_read_was_complete(window, lead, 
 def approved(tmp_path, raws, *window, later=()):
     """A record of *raws*, approved with a snapshot once *later* has arrived as well."""
     source = written(tmp_path / "lineage", raws)
+    return approve(
+        tmp_path,
+        source,
+        *window,
+        between=lambda _: written(tmp_path / "lineage", [*raws, *later]),
+    )
+
+
+def approve(tmp_path, source, *window, between=lambda record: None):
+    """A record of *source*, approved with a snapshot after *between* has happened to it or
+    to its source."""
     record = tmp_path / "ropa.json"
     config = tmp_path / "qedro.yaml"
     config.write_text("controller: ACME GmbH\n", encoding="utf-8")
     using = ["--config", str(config)]
     assert main(["ropa", source, *window, *using, "--out", str(record)]) == 0
-    written(tmp_path / "lineage", [*raws, *later])
+    between(record)
     assert main(["sign", str(record), "--as", "Max", "--state", "for sign-off", *using]) == 0
     sign = ["sign", str(record), "--as", "Erika", "--state", "approved", *using]
     return record, main([*sign, "--freeze", source])
@@ -452,6 +467,172 @@ class TestASnapshot:
             snapshot.freeze(record, source, inputs)
 
 
+@contextlib.contextmanager
+def windowing(kind, raws, monkeypatch):
+    """A lineage API or a Kafka topic that itself leaves out what the bounds it is asked for
+    exclude, so that qedro never receives it. Yields its address, the records it holds, to
+    add to, and a function giving the bounds each request so far carried."""
+    held = list(raws)
+    if kind == "kafka":
+
+        def stamped(record):
+            # The broker took a message with no readable time before every other one.
+            when = parse_event(record).event_time or datetime(2026, 3, 1, tzinfo=UTC)
+            return int(when.timestamp() * 1000), json.dumps(record).encode()
+
+        reader, starts = sources.read_kafka, []
+
+        def topic(address, *, since, **kwargs):
+            starts.append(since)
+            broker = Broker({0: sorted(map(stamped, held))})
+            return reader(address, since=since, consumer=broker, **kwargs)
+
+        monkeypatch.setattr(sources, "read_kafka", topic)
+        yield ADDRESS, held, lambda: [{"after"} if since else set() for since in starts]
+        return
+    backend = Backend(held, windowed=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler(backend))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield (
+            f"http://127.0.0.1:{server.server_port}",
+            held,
+            lambda: [{"after", "before"} & set(query) for _, _, query in backend.requests],
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("kind", ["api", "kafka"])
+class TestAFreezeFromASourceThatAppliesTheWindowItself:
+    """A record built without a window states its first and last event time in its place. Asked
+    for those, such a source holds back the events the record counts as unclear."""
+
+    def held_runs(self, record):
+        text = (manifest_path(record).parent / "events.ndjson").read_text(encoding="utf-8")
+        return sorted(json.loads(line)["run"]["runId"] for line in text.splitlines())
+
+    def test_holds_the_unclear_events_of_a_record_built_without_a_window(
+        self, kind, tmp_path, monkeypatch
+    ):
+        with windowing(kind, UNCLEAR, monkeypatch) as (address, _, asked):
+            record, status = approve(tmp_path, address)
+            assert status == 0
+            assert asked()[-1] == set()
+        assert self.held_runs(record) == ["r1", "r2", "r3", "r4"]
+        assert kept(1) in reproduced(record, tmp_path)["reasons"]
+
+    def test_leaves_out_what_arrived_after_the_record_was_built(self, kind, tmp_path, monkeypatch):
+        # The read that finds the unclear event asks for no window, so it brings these too.
+        with windowing(kind, UNCLEAR, monkeypatch) as (address, held, _):
+            later = [
+                raw("2026-03-08T13:00:00Z", "after"),
+                raw("2026-03-08T13:00:00", "after, no zone"),
+                raw("2026-03-06T10:00:00Z", "before"),
+            ]
+            record, status = approve(tmp_path, address, between=lambda _: held.extend(later))
+        assert status == 0
+        assert self.held_runs(record) == ["r1", "r2", "r3", "r4"]
+
+    def test_is_refused_when_another_unclear_event_has_arrived(self, kind, tmp_path, monkeypatch):
+        with windowing(kind, UNCLEAR, monkeypatch) as (address, held, _):
+            _, status = approve(
+                tmp_path, address, between=lambda _: held.append(raw("yesterday", "late"))
+            )
+        assert status == 2
+
+    @pytest.mark.parametrize("since", ["2026-03-08T00:00:00Z", INSIDE])
+    def test_asks_again_for_a_bound_that_was_asked_for(self, since, kind, tmp_path, monkeypatch):
+        with windowing(kind, UNCLEAR, monkeypatch) as (address, _, asked):
+            record, status = approve(tmp_path, address, "--since", since)
+            assert status == 0
+            assert all("after" in bounds for bounds in asked())
+        assert self.held_runs(record) == ["r1", "r2"]
+
+    def test_is_refused_with_the_reason_when_the_source_has_outgrown_the_limit(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        with windowing(kind, UNCLEAR, monkeypatch) as (address, held, _):
+
+            def grow(_):
+                held.extend(raw("2026-03-08T13:00:00Z", f"late {i}") for i in range(3))
+                limited = functools.partial(read, max_events=4, page_size=2)
+                monkeypatch.setattr(snapshot, "read", limited)
+
+            _, status = approve(tmp_path, address, between=grow)
+        assert status == 2
+        said = capsys.readouterr().err
+        assert "the reasons the mark is withheld differ" in said
+        assert "Read now, the source gives a reason the record does not: stopped after" in said
+
+
+def drop_the_reasons(payload):
+    """What *payload* said before #115 gave a reason for an unclear time."""
+    new = (kept(1), left_out(1), unzoned(1))
+    payload["reasons"] = [r for r in payload["reasons"] if r not in new]
+    payload["complete"] = not payload["reasons"]
+
+
+def from_an_earlier_qedro(record):
+    """*record* as a qedro that did not count these events wrote it."""
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    drop_the_reasons(payload)
+    del payload["scope"]["read"]["times_unreadable"]
+    del payload["scope"]["read"]["times_without_zone_left_out"]
+    record.write_text(json.dumps(payload), encoding="utf-8")
+
+
+class TestFreezingARecordFromAnEarlierQedro:
+    @pytest.mark.parametrize("window", [[], ["--since", "2026-03-08"]], ids=["kept", "left out"])
+    def test_says_to_build_it_again_and_blames_no_change_of_the_source(
+        self, window, tmp_path, capsys
+    ):
+        source = written(tmp_path / "lineage", UNCLEAR[:3])
+        _, status = approve(tmp_path, source, *window, between=from_an_earlier_qedro)
+        assert status == 2
+        said = capsys.readouterr().err
+        assert "written by a qedro that did not count events with an unclear time" in said
+        assert "build it again with `qedro ropa` and have it approved again" in said
+        assert "may hold other events" not in said
+
+    def test_goes_ahead_where_every_time_is_clear(self, tmp_path):
+        source = written(tmp_path / "lineage", UNCLEAR[:2])
+        assert approve(tmp_path, source, between=from_an_earlier_qedro)[1] == 0
+
+    def test_blames_no_unclear_time_where_there_is_none(self, tmp_path, capsys):
+        source = written(tmp_path / "lineage", UNCLEAR[:2])
+
+        def lose_one_job(record):
+            from_an_earlier_qedro(record)
+            written(tmp_path / "lineage", [raw(INSIDE, "r1", purpose="fraud-detection")])
+
+        assert approve(tmp_path, source, between=lose_one_job)[1] == 2
+        said = capsys.readouterr().err
+        assert "unclear time" not in said
+        assert "may hold other events" in said
+
+
+def without_counts(record):
+    """The snapshot of *record* as an earlier qedro froze it: the same record without the
+    reasons, and the same manifest without the counts. The approval names the new hash."""
+    payload = json.loads(record.read_text(encoding="utf-8"))
+    drop_the_reasons(payload)
+    path = manifest_path(record)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    del manifest["read"]["times_unreadable_left_out"]
+    del manifest["read"]["times_without_zone_left_out"]
+    manifest["record"]["record_sha256"] = signoff.digest(payload)
+    before = hashlib.sha256(path.read_bytes()).hexdigest()
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    after = hashlib.sha256(path.read_bytes()).hexdigest()
+    entries = signoff.sidecar(record)
+    text = entries.read_text(encoding="utf-8")
+    assert before in text
+    entries.write_text(text.replace(before, after), encoding="utf-8")
+    return path
+
+
 class TestAManifestFromBefore:
     """Written before the two counts existed, so nobody counted, and the record approved
     then said nothing about it."""
@@ -476,22 +657,21 @@ class TestAManifestFromBefore:
         ids=["left out", "kept", "every time clear"],
     )
     def test_reproduces_the_record_as_it_was_approved(self, raws, window, tmp_path):
-        """What the earlier qedro wrote: the same record without the reasons, and the same
-        manifest without the counts."""
         record, status = approved(tmp_path, raws, *window)
         assert status == 0
-        payload = json.loads(record.read_text(encoding="utf-8"))
-        payload["reasons"], payload["complete"] = [], True
-        path = manifest_path(record)
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        del manifest["read"]["times_unreadable_left_out"]
-        del manifest["read"]["times_without_zone_left_out"]
-        manifest["record"]["record_sha256"] = signoff.digest(payload)
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        rebuilt = snapshot.rebuild(path)
+        rebuilt = snapshot.rebuild(without_counts(record))
         assert rebuilt.same
         said = rebuilt.payload["scope"]["read"]
         assert (said["times_unreadable"], said["times_without_zone_left_out"]) == (None, None)
+
+    def test_reproduce_says_once_that_nobody_counted_and_only_there(self, tmp_path, capsys):
+        note = "did not count events with an unclear time"
+        record, _ = approved(tmp_path, UNCLEAR)
+        reproduced(record, tmp_path)
+        assert note not in capsys.readouterr().out
+        without_counts(record)
+        reproduced(record, tmp_path)
+        assert capsys.readouterr().out.count(note) == 1
 
 
 def test_an_approval_from_before_is_needed_again(tmp_path):

@@ -710,7 +710,11 @@ def read_api(
     A transport failure is recorded and ends the read rather than propagating.
     Half a window is still worth projecting from, as long as the artefact says
     that is what it is — which is the whole argument of :mod:`qedro.mark`.
+
+    The backend is sent the bounds in *asked* where they are given, and *since* and
+    *until* are applied to what comes back, as :func:`read` says.
     """
+    after, before = (since, until) if asked is None else asked
     report = ReadReport(origin=base)
     events: list[Event] = []
     offset = 0
@@ -718,7 +722,7 @@ def read_api(
 
     def fetch(limit: int, at: int) -> list[Any] | None:
         """One page, or None with the reason already recorded on the report."""
-        url = lineage_url(base, limit=limit, offset=at, since=since, until=until)
+        url = lineage_url(base, limit=limit, offset=at, since=after, until=before)
         try:
             payload = _get(url, timeout=timeout)
         except urllib.error.HTTPError as exc:
@@ -960,9 +964,11 @@ def read(
 
     *asked* is for reading a source again over the window a record states. A record built
     without `--since` or `--until` states its first or last event time in its place, and
-    an event is not left out by a bound nobody asked for: *asked* has None there. What is
-    read stays the same but for the events with no readable time, which are kept where
-    nobody asked for either bound, as they were for the record (#115).
+    an event is not left out by a bound nobody asked for: *asked* has None there. A lineage
+    API and a Kafka topic are asked for *asked*, because they leave out themselves what a
+    bound excludes, and *since* and *until* are applied to what comes back. The events are
+    then those of the stated window, and the ones with no readable time where nobody asked
+    for either bound, as they were for the record (#115).
     """
     events, report = _read(
         source,
@@ -1063,7 +1069,8 @@ def _read(
         )
 
     if scheme == "kafka":
-        events, report = read_kafka(source, since=since, max_events=max_events, timeout=timeout)
+        start = since if asked is None else asked[0]
+        events, report = read_kafka(source, since=start, max_events=max_events, timeout=timeout)
         return _within(events, report, since, until, asked), report
 
     if source.startswith(("http://", "https://")):

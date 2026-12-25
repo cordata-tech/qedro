@@ -48,14 +48,23 @@ before `1.0`.
   were left out or kept. They also say how many events without a time zone the window left
   out as UTC although another time zone could put them inside it. An approval of a record
   built from such a read is needed again. When every event was left out for one of these
-  reasons, `qedro ropa` and `qedro quality` give the reasons and exit with 1, where they
-  wrote an empty record before. `scope.read` in the JSON has the counts as
-  `times_unreadable` and `times_without_zone_left_out`, zero included, and other records
-  change only by these two fields.
+  reasons, `qedro ropa`, `qedro quality`, `qedro events` and `qedro rules` give the reasons
+  and exit with 1. They exited with 0 before, and the first two wrote an empty record.
+  `scope.read` in the JSON has the counts as `times_unreadable` and
+  `times_without_zone_left_out`, zero included, and other records change only by these two
+  fields.
 - A snapshot from `qedro sign --freeze` carries the counts of the events its window left out,
   so `qedro reproduce` gives the same reasons (#115). For a record built without a window it
   now keeps the events whose time cannot be read, which it left out without saying so.
-  Snapshots frozen earlier reproduce the record as it was approved.
+  Snapshots frozen earlier reproduce the record as it was approved, and `qedro reproduce`
+  adds a line saying that such events were not counted then. qedro 0.58.2 and earlier do not
+  know the new counts, so they can report a snapshot written from now on as not matching its
+  approval when the read had events with an unclear time.
+- `qedro sign --freeze` refuses a record that an earlier version wrote from a read with such
+  events, and says to build it again and have it approved again (#115). When it refuses any
+  other record, it now gives the reasons the read found that the record does not have, such
+  as a read stopped at the event limit, and no longer suggests that the backend changed as
+  the only cause.
 - For contributors: the `dev` extra now installs Hypothesis and mutmut (#109), and
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself

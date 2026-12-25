@@ -73,7 +73,10 @@ from . import references as references_module
 from .errors import UsageError
 from .sources import Bounds, ReadReport, read, utc
 
-#: The manifest's format, raised when its shape changes.
+#: The manifest's format, raised when a qedro that reads the one before could not read the
+#: new one. A field added beside the others does not raise it: an earlier qedro reads the
+#: manifest and passes over the field, so a snapshot that needs it can rebuild there as a
+#: record that is not the one approved, as with the counts of #115 in 0.58.2.
 FORMAT = 1
 
 MANIFEST = "manifest.json"
@@ -383,20 +386,17 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
     view = _view(payload)
     since, until = window(payload)
     loaded = inputs.load()
+    others: list[tuple[list[str], ReadReport]] = []
+    # Every pair of bounds is tried: a source that applies the window itself can hold back
+    # the very events that tell them apart, so no read shows that the next one is the same.
     for asked in _asked(payload):
         events, report = read(source, since=since, until=until, asked=asked)
         rebuilt = payload_of(loaded.build(events, report, since=since, until=until, view=view))
         if signoff.digest(rebuilt) == signoff.digest(payload):
             break
-        if not report.times_unreadable and not report.times_without_zone_left_out:
-            break  # the bounds asked for decide nothing here, so another read gives the same
-    if signoff.digest(rebuilt) != signoff.digest(payload):
-        what = "; ".join(differences(payload, rebuilt)) or "what it states differs"
-        raise UsageError(
-            f"{source} no longer gives {Path(record).name} as it stands, so it cannot be "
-            f"frozen: {what}. The backend may have expired events or received new ones "
-            "in the window; `qedro status --against` says which activities moved"
-        )
+        others.append((differences(payload, rebuilt), report))
+    else:
+        raise UsageError(_refusal(record, source, payload, others))
 
     where = home(record)
     where.mkdir(exist_ok=True)
@@ -436,6 +436,48 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
         home=where,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         events=len(events),
+    )
+
+
+def _refusal(
+    record: str | Path,
+    source: str,
+    payload: Mapping[str, Any],
+    others: Sequence[tuple[list[str], ReadReport]],
+) -> str:
+    """Why *source* cannot be frozen for *record*, from what each read gave instead.
+
+    Says what differs and what the read itself reports, which qedro knows. What happened to
+    the source it does not know, so that is said as a possibility.
+    """
+    listed = set(payload.get("reasons") or ())
+    # The read that came closest, and of two as close the later, which asked for less and so
+    # saw more of the source.
+    what, report = min(
+        reversed(others),
+        key=lambda o: (len(o[0]), len(listed.symmetric_difference(o[1].reasons()))),
+    )
+    said = (
+        f"{source} does not give {Path(record).name} as it stands, so it cannot be frozen: "
+        f"{'; '.join(what) or 'what it states differs'}. "
+    )
+    stated = (payload.get("scope") or {}).get("read") or {}
+    if stated.get("times_unreadable") is None and any(
+        r.times_unreadable or r.times_without_zone_left_out for _, r in others
+    ):
+        return said + (
+            "The record was written by a qedro that did not count events with an unclear time, "
+            "and the source gives some, which this qedro counts: build it again with "
+            "`qedro ropa` and have it approved again"
+        )
+    new = [r for r in report.reasons() if r not in listed]
+    if new:
+        reasons = "a reason" if len(new) == 1 else "reasons"
+        said += f"Read now, the source gives {reasons} the record does not: {'; '.join(new)}. "
+    return said + (
+        "The source may hold other events than when the record was built, or the record may "
+        "have been built with other inputs or by another version of qedro; "
+        "`qedro status --against` says which activities moved"
     )
 
 
@@ -497,6 +539,9 @@ class Rebuilt:
     manifest: Mapping[str, Any]
     #: Whether what the rebuilt record states is what the snapshot was frozen for.
     same: bool
+    #: Whether the qedro that froze it counted the events with an unclear time (#115). One
+    #: that did not could also leave some of them out of the snapshot.
+    counted: bool
 
 
 def rebuild(manifest_path: str | Path) -> Rebuilt:
@@ -541,8 +586,10 @@ def rebuild(manifest_path: str | Path) -> Rebuilt:
     # Without the window: every event here is one the record was built from, and one with
     # no readable time would be left out by it.
     events, report = read(str(root / EVENTS))
-    Read.from_json(manifest.get("read") or {}).onto(report)
+    carried = Read.from_json(manifest.get("read") or {})
+    carried.onto(report)
     view = str(record["kind"]).split("/", 1)[1]
     payload = payload_of(inputs.load().build(events, report, since=since, until=until, view=view))
     same = signoff.digest(payload, coverage=int(record["coverage"])) == record["record_sha256"]
-    return Rebuilt(payload=payload, manifest=manifest, same=same)
+    counted = carried.times_unreadable_left_out is not None
+    return Rebuilt(payload=payload, manifest=manifest, same=same, counted=counted)

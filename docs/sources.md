@@ -101,8 +101,8 @@ all, although nothing then says when they happened. Both withhold the tombstone:
 The JSON has these two counts as `scope.read.times_without_zone_left_out` and
 `scope.read.times_unreadable`, zero included, and the scope statement has a row for each one
 above zero. Copies of one event count once. When a window left out every event for one of
-these reasons, `qedro ropa` and `qedro quality` give the reasons and exit with 1 instead of
-writing an empty record.
+these reasons, `qedro ropa`, `qedro quality`, `qedro events` and `qedro rules` give the
+reasons and exit with 1, and the first two write no empty record.
 
 The counts cover the events qedro received. A lineage API that applies the window itself, or
 a Kafka topic read from the offset its broker gives for `--since`, can leave such an event out

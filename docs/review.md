@@ -280,7 +280,9 @@ again from those events with the same configuration, vocabulary, declared activi
 and tag exports, and goes ahead only when the rebuilt record states the same as the one
 being approved, by the hash a sign-off makes. When the backend has expired events or
 received late ones in the window, the freeze is refused, naming the activities that
-differ, and neither the approval nor a snapshot is written. Pass `--vocabulary`,
+differ, and neither the approval nor a snapshot is written. It is also refused for a record
+that 0.58.2 or earlier wrote from events [whose time is unclear](sources.md), because qedro
+now counts them: build that record again and have it approved again. Pass `--vocabulary`,
 `--activities` and `--tags` as they were given to `qedro ropa`; the configuration is
 found as `qedro ropa` finds it.
 
@@ -310,9 +312,11 @@ the event limit, a Kafka topic whose retention had deleted the start of the wind
 the window left out because [their time is unclear](sources.md). Each of those withholds
 the mark, so the manifest states them and a rebuild adds them to its own read, which gives
 it the same reasons. A snapshot frozen by 0.58.2 or earlier has no count of the events with
-an unclear time. It gives the record as it was approved, and the rebuilt record has `null`
-for `times_unreadable` and `times_without_zone_left_out` in `scope.read`, because nobody
-counted them.
+an unclear time, and it can lack events the record was built from: for a record built
+without a window, the freeze left out those whose time is missing or cannot be read. It
+gives the record as it was approved, and `qedro reproduce` prints a line saying that such
+events were not counted. The rebuilt record has `null` for `times_unreadable` and
+`times_without_zone_left_out` in `scope.read`.
 
 **A snapshot copies the events, and events can carry personal data** in their facets:
 dataset and column names, SQL, sometimes values. A snapshot is written only when the
