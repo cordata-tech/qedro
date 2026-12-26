@@ -64,9 +64,8 @@ before `1.0`.
   once, so there it can have fewer events than that number without lacking one.
   The freeze compares the number of events and not the events, so it can still go ahead
   without an event of the record when at least as many late events in the window make up the
-  number and the record states the same. The source can have lost that event, or can still
-  hold it: a Kafka topic holds back an event that its broker stamped before the window's
-  start, which can happen to a record of any version that was built without `--since`.
+  number and the record states the same. The source can have lost that event, or a lineage
+  API or a Kafka topic can hold it back when the freeze asks for the record's window.
 - A snapshot from `qedro sign --freeze` carries the counts of the events its window left out,
   so `qedro reproduce` gives the same reasons (#115). For a record built without a window it
   now keeps the events whose time cannot be read, which it left out without saying so.
@@ -74,14 +73,12 @@ before `1.0`.
   adds a line saying that such events were not counted then. qedro 0.58.2 and earlier do not
   know the new counts, so they can report a snapshot written from now on as not matching its
   approval when the read had events with an unclear time.
-- `qedro sign --freeze` refuses a record that an earlier version wrote from a read with such
-  events, and says to build it again and have it approved again (#115), except in one case.
-  For a record that 0.58.2 or earlier wrote without a window, a lineage API that applies the
-  window itself, or a Kafka topic, can hold back an event whose time is missing or cannot be
-  read. When late events make up the number as described above, the freeze goes ahead without
-  that event, although the source still holds it. When it refuses any other record, it now
-  gives the reasons the read found that the record does not have, such as a read stopped at
-  the event limit, and no longer suggests that the backend changed as the only cause.
+- `qedro sign --freeze` refuses a record that an earlier version wrote when its own read
+  finds such events, and says to build it again and have it approved again (#115). An API or
+  a topic can hold them back from that read, and the freeze can then go ahead. When it
+  refuses any other record, it now gives the reasons the read found that the record does not
+  have, such as a read stopped at the event limit, and no longer suggests that the backend
+  changed as the only cause.
 - For contributors: the `dev` extra now installs Hypothesis and mutmut (#109), and
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself

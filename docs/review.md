@@ -284,25 +284,19 @@ version before 0.26.0 wrote it. The number is compared because the hash covers n
 without one of several runs of a job, a record can state the same.
 When the backend has expired events, or received late ones that change what the record
 states, the freeze is refused, naming the activities that differ or both numbers, and
-neither the approval nor a snapshot is written. Except in the first case listed below, the
-freeze is also refused for a record that 0.58.2 or earlier wrote from events [whose time is
-unclear](sources.md), because qedro now counts them: build that record again and have it
-approved again. Pass `--vocabulary`, `--activities` and `--tags` as they were given to
-`qedro ropa`; the configuration is found as `qedro ropa` finds it.
+neither the approval nor a snapshot is written. The freeze is also refused for a record that
+0.58.2 or earlier wrote when its read finds events [whose time is unclear](sources.md),
+because qedro now counts them: build that record again and have it approved again. Pass
+`--vocabulary`, `--activities` and `--tags` as they were given to `qedro ropa`; the
+configuration is found as `qedro ropa` finds it.
 
 The freeze compares the number of events and not the events themselves. It can therefore go
 ahead without an event of the record when at least as many late events in the window make up
 the number and the record still states the same. The snapshot then holds the late events and
-lacks that one. This can happen with an event the source has lost, and in two cases with an
-event the source still holds, because the freeze first asks a lineage API or a Kafka topic
-for the window the record states:
-
-- **A record that 0.58.2 or earlier wrote without a window, from events of which one has a
-  time that is missing or cannot be read.** An API that applies the window itself holds that
-  event back, and so does a topic whose broker stamped it before the window's start.
-- **A record of any version, built without `--since`, from a topic whose broker stamped an
-  event before the window's start.** The window of such a record starts at the time of its
-  first event, and the topic holds back what its broker stamped earlier.
+lacks that one. The source can have lost that event, or can still hold it: the freeze first
+asks a lineage API or a Kafka topic for the window the record states, and the answer can
+leave out an event of the record, for example one whose time is missing, or one that the
+topic's broker stamped before the window's start. A directory and a bucket are read in full.
 
 The snapshot is a directory, `record.snapshots/<id>/`, holding the events as the
 source held them in `events.ndjson`, a copy of each document the build read, and
