@@ -316,6 +316,26 @@ def _short(payload: Mapping[str, Any], report: ReadReport) -> tuple[int, int] | 
     return (given, counted) if isinstance(counted, int) and given < counted else None
 
 
+def _finds_unclear(report: ReadReport) -> bool:
+    return bool(report.times_unreadable or report.times_without_zone_left_out)
+
+
+def _held_back(source: str, payload: Mapping[str, Any], tried: Sequence[ReadReport]) -> bool:
+    """Whether *source* holds events with an unclear time that no read in *tried* gave.
+
+    A record from before 0.26.0 states a window and not whether anybody asked for it, so
+    :func:`_asked` takes it as asked for, and a source that applies the window itself holds
+    those events back. One more read, for no window, finds them. It only explains a refusal:
+    nothing is frozen from it, whatever record it gives.
+    """
+    if "read" in (payload.get("scope") or {}) or any(map(_finds_unclear, tried)):
+        return False
+    if not any(_short(payload, report) for report in tried):
+        return False
+    since, until = window(payload)
+    return _finds_unclear(read(source, since=since, until=until, asked=(None, None))[1])
+
+
 def differences(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     """What a sign-off covers that differs between two records, in phrases."""
     a, b = signoff.statements(before), signoff.statements(after)
@@ -416,7 +436,8 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
             break
         others.append((differences(payload, rebuilt), report))
     else:
-        raise UsageError(_refusal(record, source, payload, others))
+        held_back = _held_back(source, payload, [report for _, report in others])
+        raise UsageError(_refusal(record, source, payload, others, held_back=held_back))
 
     where = home(record)
     where.mkdir(exist_ok=True)
@@ -464,8 +485,11 @@ def _refusal(
     source: str,
     payload: Mapping[str, Any],
     others: Sequence[tuple[list[str], ReadReport]],
+    *,
+    held_back: bool,
 ) -> str:
-    """Why *source* cannot be frozen for *record*, from what each read gave instead.
+    """Why *source* cannot be frozen for *record*, from what each read gave instead, and
+    whether it held back events with an unclear time (:func:`_held_back`).
 
     Says what differs and what the read itself reports, which qedro knows. What happened to
     the source it does not know, so that is said as a possibility.
@@ -473,10 +497,7 @@ def _refusal(
     listed = set(payload.get("reasons") or ())
     stated = (payload.get("scope") or {}).get("read") or {}
     uncounted = [
-        o
-        for o in others
-        if stated.get("times_unreadable") is None
-        and (o[1].times_unreadable or o[1].times_without_zone_left_out)
+        o for o in others if stated.get("times_unreadable") is None and _finds_unclear(o[1])
     ]
     # The read that came closest, and of two as close the later, which asked for less and so
     # saw more of the source. Where the record's qedro did not count events with an unclear
@@ -486,14 +507,18 @@ def _refusal(
         key=lambda o: (len(o[0]), len(listed.symmetric_difference(o[1].reasons()))),
     )
     short = _short(payload, report)
+    unclear = bool(uncounted) or held_back
     said = f"{source} does not give {Path(record).name} as it stands, so it cannot be frozen"
     if what or not short:
         said += f": {'; '.join(what) or 'what it states differs'}"
     said += ". "
     if short:
-        said += f"The source gives {count(short[0], 'event')} and the record counts "
+        # A record from before 0.26.0 was read over its window alone, which leaves out the
+        # events with an unclear time that the source does hold.
+        over = "Over the window the record states, the" if unclear and not stated else "The"
+        said += f"{over} source gives {count(short[0], 'event')} and the record counts "
         said += f"{short[1]}. "
-    if uncounted:
+    if unclear:
         return said + (
             "The record was written by a qedro that did not count events with an unclear time, "
             "and the source gives some, which this qedro counts: build it again with "

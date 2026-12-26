@@ -731,6 +731,21 @@ class TestFreezingARecordFromAnEarlierQedro:
         assert "build it again with `qedro ropa` and have it approved again" in said
         assert "the record counts" not in said  # the source does give all three
 
+    @pytest.mark.parametrize("kind", ["api", "kafka"])
+    def test_counts_the_unclear_event_among_those_the_source_gives(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        with windowing(kind, UNCLEAR[:3], monkeypatch) as (address, held, _):
+
+            def lose_one(record):
+                from_an_earlier_qedro(record)
+                del held[1]
+
+            _, status = approve(tmp_path, address, between=lose_one)
+        assert status == 2
+        said = capsys.readouterr().err
+        assert "The source gives 2 events and the record counts 3. The record was written" in said
+
     def test_goes_ahead_where_every_time_is_clear(self, tmp_path):
         source = written(tmp_path / "lineage", UNCLEAR[:2])
         assert approve(tmp_path, source, between=from_an_earlier_qedro)[1] == 0
@@ -746,6 +761,113 @@ class TestFreezingARecordFromAnEarlierQedro:
         said = capsys.readouterr().err
         assert "unclear time" not in said
         assert "may hold other events" in said
+
+
+class TestFreezingARecordFromBefore026WithAnUnclearTime:
+    """Such a record says nothing of its read, so nothing in it tells the freeze that nobody
+    asked for the window it states, and an API or a topic asked for that window holds back
+    the event the record counts."""
+
+    NUMBERS = "Over the window the record states, the source gives {} and the record counts {}."
+
+    def refusal(self, kind, raws, tmp_path, monkeypatch, capsys, *window, left=None):
+        """What the freeze says from a source of *kind* that held *raws* when the record was
+        built, and holds *left* now."""
+
+        def then(record):
+            from_an_earlier_qedro(record)
+            before_0_26(record)
+            put(raws if left is None else left)
+
+        with source_of(kind, raws, tmp_path, monkeypatch) as (address, put):
+            record, status = approve(tmp_path, address, *window, between=then)
+        assert status == 2
+        assert not snapshot.home(record).exists()
+        return capsys.readouterr().err
+
+    @pytest.mark.parametrize("kind", ["directory", "bucket", "api", "kafka"])
+    def test_says_to_build_it_again_where_the_source_holds_them_all(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        said = self.refusal(kind, UNCLEAR[:3], tmp_path, monkeypatch, capsys)
+        assert self.NUMBERS.format("2 events", 3) in said
+        assert "written by a qedro that did not count events with an unclear time" in said
+        assert "build it again with `qedro ropa` and have it approved again" in said
+        assert "The source may also hold other events than when the record was built" in said
+        assert "It may have lost events" not in said
+        assert "still holds them" not in said
+
+    @pytest.mark.parametrize("window", [[], ["--since", "2026-03-08"]], ids=["all", "since"])
+    @pytest.mark.parametrize("kind", ["api", "kafka"])
+    def test_gives_both_numbers_where_the_source_lost_an_event_too(
+        self, kind, window, tmp_path, monkeypatch, capsys
+    ):
+        # With --since the unclear event is no event of the record, and does not stand in for
+        # the one that is gone.
+        said = self.refusal(
+            kind, UNCLEAR[:3], tmp_path, monkeypatch, capsys, *window, left=UNCLEAR[1:3]
+        )
+        assert self.NUMBERS.format("1 event", 2 if window else 3) in said
+        assert "build it again with `qedro ropa` and have it approved again" in said
+        assert "The source may also hold other events than when the record was built" in said
+
+    @pytest.mark.parametrize("kind", ["api", "kafka"])
+    def test_says_the_source_may_have_lost_events_where_no_time_is_unclear(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        runs = TestAFreezeHoldsAsManyEventsAsTheRecordCounts.RUNS
+        said = self.refusal(kind, runs, tmp_path, monkeypatch, capsys, left=runs[1:])
+        assert "The source gives 2 events and the record counts 3." in said
+        # The topic also says that its retention cut the window, which another cause explains.
+        assert ("It may have lost events" if kind == "api" else "may hold other events") in said
+        assert "unclear time" not in said
+
+    @pytest.mark.parametrize("kind", ["api", "kafka"])
+    def test_blames_no_unclear_time_where_the_number_is_right(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        # With --since the unclear event is no event of the record, and a run changed since.
+        last = raw("2026-03-08T12:00:00Z", "r2", purpose="fraud-detection")
+        changed = [UNCLEAR[0], last, UNCLEAR[2]]
+        said = self.refusal(
+            kind, UNCLEAR[:3], tmp_path, monkeypatch, capsys, "--since", "2026-03-08", left=changed
+        )
+        assert "unclear time" not in said
+        assert "may hold other events" in said
+
+    def test_freezes_nothing_from_the_read_that_explains_the_refusal(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """The broker stamped the first event a day early, so the topic gives it only to a
+        read that asks for no window, and that read gives the record as it stands."""
+        runs = TestAFreezeHoldsAsManyEventsAsTheRecordCounts.RUNS
+        early, *others = (
+            (int(datetime(2026, 3, day, 11, tzinfo=UTC).timestamp() * 1000), json.dumps(r).encode())
+            for day, r in zip((7, 8, 8), runs, strict=True)
+        )
+        reader, starts = sources.read_kafka, []
+
+        def topic(address, *, since, **kwargs):
+            starts.append(since)
+            broker = Broker({0: [early, *others]})
+            return reader(address, since=since, consumer=broker, **kwargs)
+
+        monkeypatch.setattr(sources, "read_kafka", topic)
+        record, status = approve(tmp_path, ADDRESS, between=before_0_26)
+        assert status == 2
+        assert starts[-1] is None
+        assert not snapshot.home(record).exists()
+        assert "The source gives 2 events and the record counts 3." in capsys.readouterr().err
+
+    def test_reads_a_newer_record_no_more_often_than_its_bounds_allow(self, tmp_path, monkeypatch):
+        runs = TestAFreezeHoldsAsManyEventsAsTheRecordCounts.RUNS
+        with windowing("kafka", runs, monkeypatch) as (address, held, asked):
+            _, status = approve(
+                tmp_path, address, "--since", "2026-03-08", between=lambda _: held.pop(0)
+            )
+        assert status == 2
+        # The record's own read, then the two that take its last event time as asked for or not.
+        assert asked() == [{"after"}] * 3
 
 
 def without_counts(record):

@@ -59,7 +59,9 @@ before `1.0`.
   still gave a record that states the same, although the documentation said it would refuse.
   A snapshot frozen by an earlier version can lack such events, and `qedro reproduce` does
   not say so. The number of events in a snapshot is `events` in its `manifest.json`, to
-  compare with `scope.read.events` in the record.
+  compare with `scope.read.events` in the record. A record from before 0.26.0 has
+  `scope.events` instead, which counts every copy of an event. A snapshot holds each event
+  once, so there it can have fewer events than that number without lacking one.
 - A snapshot from `qedro sign --freeze` carries the counts of the events its window left out,
   so `qedro reproduce` gives the same reasons (#115). For a record built without a window it
   now keeps the events whose time cannot be read, which it left out without saying so.
