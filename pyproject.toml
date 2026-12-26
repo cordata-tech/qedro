@@ -66,6 +66,10 @@ dev = [
     # same bytes either way (#103). qedro itself does not use it.
     "lxml>=5",
     "pytest>=8",
+    # Divides the tests over several processes with `pytest -n 4` (#119). Not a default in
+    # `[tool.pytest.ini_options]`: a single test file starts faster without it, and mutmut
+    # starts pytest itself.
+    "pytest-xdist>=3.9",
     # Property tests: `tests/test_read_order.py` generates its events. Pinned because the
     # examples are the same in every run only within one version of Hypothesis.
     "hypothesis==6.177.3",

@@ -75,7 +75,7 @@ jobs:
       - name: Test
         env:
           QEDRO_VERAPDF_REQUIRED: "1"
-        run: pytest -q
+        run: pytest -q -n auto
 
       # The committed demo estate is generated. Editing an event by hand looks
       # like it worked until the next regeneration silently reverts it, and the
