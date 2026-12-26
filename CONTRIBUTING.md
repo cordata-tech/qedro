@@ -108,7 +108,9 @@ Python 3.12 is the floor; CI runs 3.12, 3.13 and 3.14. `pre-commit install` (or
 `pytest -q -n 4` runs the same tests on four processes, which is faster for the whole
 suite. For a single file, plain `pytest -q` starts sooner. CI uses `-n auto`, one process
 per core, so a test must not depend on another one having run before it, nor share a
-fixed file or port with it.
+fixed file or port with it. When a property test fails in CI, repeat it with
+`python -m pytest -k <test name>` and no file path, so that it gets the same examples;
+`tests/conftest.py` says why.
 
 Two test modules import `pipeline_runtime` — the Art. 30 facet schema is
 generated from its `Processing` model and a test fails when the two diverge. It is

@@ -390,11 +390,13 @@ class TestWhatTheApiReportIsFor:
         assert "no events" in report.unreadable[0]
 
     def test_an_unreachable_host_is_reported(self):
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        sock.close()
-        events, report = read_api(f"http://127.0.0.1:{port}", timeout=2)
+        # Bound until the read has failed, so that no server in another test process gets
+        # the port. Nothing listens on it: Linux refuses the connection, and macOS lets it
+        # time out, which is why the timeout is short.
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            events, report = read_api(f"http://127.0.0.1:{port}", timeout=0.2)
         assert events == []
         assert report.unreadable and not report.clean
 

@@ -71,6 +71,7 @@ jobs:
             -jar "$RUNNER_TEMP/verapdf-greenfield-${VERAPDF}/verapdf-izpack-installer-${VERAPDF}.jar" \
             -options-system
           echo "$RUNNER_TEMP/verapdf" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/verapdf/verapdf" --version  # several first starts at once can fail
 
       - name: Test
         env:
