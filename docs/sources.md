@@ -79,4 +79,34 @@ Every record built from them says the same in its scope statement, and its JSON 
 count as `scope.read.times_without_zone`. If the source meant another time zone, the fix
 is in the emitter or the export that wrote the events.
 
+With `--since`, `--until` or `--days`, reading such a time as UTC can also leave out an
+event that belongs in the window. An event at `2026-03-07T23:30:00` is before `--since
+2026-03-08`, and inside it if the source meant New York time. qedro counts each event it
+left out that some time zone, from UTC-12:00 to UTC+14:00, would put inside the window, and
+withholds the tombstone:
+
+```console
+  ! 1 event without a time zone was left out of the window because qedro assumed UTC, and another time zone could put it inside
+```
+
+An event whose `eventTime` is missing or cannot be read, such as `yesterday`, has no place
+in a window at all. A window leaves every such event out, and a read without one keeps them
+all, although nothing then says when they happened. Both withhold the tombstone:
+
+```console
+  ! the event time of 2 events is missing or cannot be read, so they were left out of the window
+  ! the event time of 2 events is missing or cannot be read, and they were kept, so when they happened is unknown
+```
+
+The JSON has these two counts as `scope.read.times_without_zone_left_out` and
+`scope.read.times_unreadable`, zero included, and the scope statement has a row for each one
+above zero. Copies of one event count once. When the window leaves nothing to report on and
+at least one event was left out for one of these reasons, `qedro ropa`, `qedro quality`,
+`qedro events` and `qedro rules` give the reasons and exit with 1, and the first two write no
+empty record.
+
+The counts cover the events qedro received. A lineage API that applies the window itself, or
+a Kafka topic read from the offset its broker gives for `--since`, can leave such an event out
+before qedro sees it, and nothing in the record can say so.
+
 Use `--no-symbol`, or `QEDRO_NO_SYMBOL=1`, where U+220E has no glyph.

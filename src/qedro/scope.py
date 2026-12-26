@@ -48,7 +48,8 @@ class Scope:
     #: event once, and the reader learns the source held copies (#58).
     duplicates: int = 0
     #: What the read found, for the JSON's `scope.read` (#57). The statement takes the
-    #: times read as UTC from it (#111); its other counts are in the fields above.
+    #: times read as UTC from it (#111), and the events whose time is unclear (#115); its
+    #: other counts are in the fields above.
     read: ReadFacts | None = None
 
     #: The standing sentence, overridden per projection. Deliberately factual
@@ -147,4 +148,19 @@ class Scope:
             times = words.count(self.read.times_without_zone, "event time")
             were = words.plural(self.read.times_without_zone, "was", "were")
             common.append(("time zone", f"{times} had no time zone and {were} read as UTC"))
+        if self.read is not None and self.read.times_unreadable:
+            events = words.count(self.read.times_unreadable, "event")
+            were = words.plural(self.read.times_unreadable, "was", "were")
+            done = "left out of the window" if self.read.untimed_left_out else "kept"
+            unread = f"{events} whose time is missing or cannot be read {were} {done}"
+            common.append(("event times", unread))
+        if self.read is not None and self.read.times_without_zone_left_out:
+            events = words.count(self.read.times_without_zone_left_out, "event")
+            were = words.plural(self.read.times_without_zone_left_out, "was", "were")
+            them = words.plural(self.read.times_without_zone_left_out, "it", "them")
+            unzoned = (
+                f"{events} without a time zone {were} left out when read as UTC, and another "
+                f"time zone could put {them} inside the window"
+            )
+            common.append(("window edge", unzoned))
         return (*self.lines(), *common)

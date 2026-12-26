@@ -8,8 +8,12 @@ parts worth being disagreed with about.
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
+
+from qedro.events import parse_event
+from qedro.sources import in_window
 
 
 def event(job="j", when="2026-08-21T10:00:00Z"):
@@ -26,7 +30,9 @@ class Backend:
     """A stand-in for the raw-event endpoint, and a log of what was asked of it.
 
     It deliberately ignores `after` and `before`. Every real backend the client
-    will meet is entitled to, and the window has to survive that.
+    will meet is entitled to, and the window has to survive that. With `windowed` it
+    applies them, so an event with no readable time is in no answer to a request that
+    has either.
     """
 
     events: list = field(default_factory=list)
@@ -34,6 +40,16 @@ class Backend:
     status: int | None = None
     body: str | None = None
     requests: list = field(default_factory=list)
+    windowed: bool = False
+
+    def found(self, query):
+        if not self.windowed:
+            return self.events
+        since, until = (
+            datetime.fromisoformat(query[name][0]) if name in query else None
+            for name in ("after", "before")
+        )
+        return [e for e in self.events if in_window(parse_event(e), since, until)]
 
     @property
     def methods(self):
@@ -65,11 +81,10 @@ def handler(backend):
             else:
                 limit = int(query.get("limit", ["100"])[0])
                 offset = int(query.get("offset", ["0"])[0])
-                page = backend.events[offset : offset + limit]
+                found = backend.found(query)
+                page = found[offset : offset + limit]
                 payload = json.dumps(
-                    {"events": page, "totalCount": len(backend.events)}
-                    if backend.envelope
-                    else page
+                    {"events": page, "totalCount": len(found)} if backend.envelope else page
                 )
             data = payload.encode()
             self.send_response(200)

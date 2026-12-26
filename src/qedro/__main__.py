@@ -763,6 +763,11 @@ def _reproduce(record: str, *, out: str | None = None) -> int:
             f"state what {approval} covers"
         )
         status = 1
+    if not rebuilt.counted:
+        print(
+            "  the qedro that froze this snapshot did not count events with an unclear time, "
+            "and may have left some out of it"
+        )
     if out:
         print(f"  wrote {out}")
     return status

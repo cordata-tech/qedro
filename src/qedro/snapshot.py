@@ -8,8 +8,11 @@ it stood when it was approved, or show an auditor the runs behind one activity.
 `qedro sign --state approved --freeze SOURCE` keeps them. It reads *SOURCE* again over
 the record's own window, builds the record again with the same inputs, and freezes
 only when that gives the record being approved, by the same hash the sign-off makes
-(`signoff.digest`). A source that no longer gives it, because the backend expired
-events or received late ones, is refused with what differs, and nothing is written.
+(`signoff.digest`), from at least as many events as the record counts: the hash covers no
+number of events, so a source that lost one of several runs of a job would give it too. A
+source that does not, because the backend expired events or received late ones, is refused
+with what differs, and nothing is written. Events that were lost while as many others
+arrived in the window are not noticed where the record states the same.
 The snapshot is then a directory beside the record:
 
 - `events.ndjson`: every event the record was built from, as the source holds it;
@@ -28,11 +31,13 @@ byte, because a record also names the paths it read, its `scope.source` and the
 file and line an explanation cites, and a rebuild reads the snapshot's copies.
 
 **A read's shortfalls are carried, not rebuilt.** Records the source held that were
-not usable events, files it could not read, a read stopped at the event limit, or a
-topic whose retention had deleted the window's start: each withholds the mark, and
-none of them is an event the snapshot could keep. The manifest states them, and a
-rebuild adds them to its own read, so the record built from the snapshot gives the
-same reasons. Two versions of one event are both events, and the snapshot keeps both.
+not usable events, files it could not read, a read stopped at the event limit, a
+topic whose retention had deleted the window's start, or events the window left out
+because their time is unclear (#115): each withholds the mark, and none of them is an
+event the snapshot could keep. The manifest states them, and a rebuild adds them to its
+own read, so the record built from the snapshot gives the same reasons. Two versions of
+one event are both events, and the snapshot keeps both, as it does an event with no
+readable time that the record was built from.
 
 **A snapshot copies personal data.** Events can carry it in their facets: dataset
 names, SQL, sometimes values. A snapshot is written only when the person approving
@@ -43,10 +48,11 @@ decision, which #15 and #44 take further.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import shutil
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -68,9 +74,13 @@ from . import checks as checks_module
 from . import config as config_module
 from . import references as references_module
 from .errors import UsageError
-from .sources import ReadReport, read
+from .sources import Bounds, ReadReport, kind_of, read, utc
+from .words import count, plain
 
-#: The manifest's format, raised when its shape changes.
+#: The manifest's format, raised when a qedro that reads the one before could not read the
+#: new one. A field added beside the others does not raise it: an earlier qedro reads the
+#: manifest and passes over the field, so a snapshot that needs it can rebuild there as a
+#: record that is not the one approved, as with the counts of #115 in 0.58.2.
 FORMAT = 1
 
 MANIFEST = "manifest.json"
@@ -152,6 +162,12 @@ class Read:
     unreadable: tuple[str, ...] = ()
     truncated: bool = False
     retained_from: str = ""
+    #: Events the window left out because their time is unclear (#115), as the report
+    #: counts them; one kept without a readable time is among the snapshot's events. None
+    #: in a manifest written before they were counted, so that a record approved then is
+    #: built again as it was approved, and says that nobody counted them.
+    times_unreadable_left_out: int | None = 0
+    times_without_zone_left_out: int | None = 0
 
     @classmethod
     def of(cls, report: ReadReport) -> Read:
@@ -160,6 +176,8 @@ class Read:
             unreadable=tuple(report.unreadable),
             truncated=report.truncated,
             retained_from=report.retained_from.isoformat() if report.retained_from else "",
+            times_unreadable_left_out=report.times_unreadable if report.untimed_left_out else 0,
+            times_without_zone_left_out=report.times_without_zone_left_out,
         )
 
     def onto(self, report: ReadReport) -> None:
@@ -168,6 +186,12 @@ class Read:
         report.truncated = report.truncated or self.truncated
         if self.retained_from:
             report.retained_from = datetime.fromisoformat(self.retained_from)
+        if self.times_unreadable_left_out is None:
+            report.times_unreadable = None
+        elif self.times_unreadable_left_out:
+            report.times_unreadable = self.times_unreadable_left_out
+            report.untimed_left_out = True
+        report.times_without_zone_left_out = self.times_without_zone_left_out
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -175,6 +199,8 @@ class Read:
             "unreadable": list(self.unreadable),
             "truncated": self.truncated,
             "retained_from": self.retained_from or None,
+            "times_unreadable_left_out": self.times_unreadable_left_out,
+            "times_without_zone_left_out": self.times_without_zone_left_out,
         }
 
     @classmethod
@@ -184,6 +210,8 @@ class Read:
             unreadable=tuple(raw.get("unreadable", ())),
             truncated=bool(raw.get("truncated", False)),
             retained_from=raw.get("retained_from") or "",
+            times_unreadable_left_out=raw.get("times_unreadable_left_out"),
+            times_without_zone_left_out=raw.get("times_without_zone_left_out"),
         )
 
 
@@ -239,6 +267,25 @@ def window(payload: Mapping[str, Any]) -> tuple[datetime | None, datetime | None
     return _instant(stated.get("since")), _instant(stated.get("until"))
 
 
+def _asked(payload: Mapping[str, Any]) -> Iterator[Bounds]:
+    """The bounds somebody may have asked for when *payload* was built, likeliest first.
+
+    A record built without `--since` or `--until` states its first or last event time in
+    its place, and nothing in it says which it was. A bound that is the first or last
+    event time was therefore either asked for or not, and the record's own reasons decide,
+    because what its window left out depends on it (#115).
+    """
+    since, until = window(payload)
+    found = (payload.get("scope") or {}).get("read") or {}
+    ends = _instant(found.get("earliest")), _instant(found.get("latest"))
+
+    def choices(bound: datetime | None, end: datetime | None) -> tuple[datetime | None, ...]:
+        observed = bound is not None and end is not None and utc(bound) == utc(end)
+        return (bound, None) if observed else (bound,)
+
+    return itertools.product(choices(since, ends[0]), choices(until, ends[1]))
+
+
 def _instant(value: Any) -> datetime | None:
     return datetime.fromisoformat(value) if isinstance(value, str) and value else None
 
@@ -252,6 +299,43 @@ def _view(payload: Mapping[str, Any]) -> str:
             "which take arguments a record does not state, is not built yet"
         )
     return kind.split("/", 1)[1]
+
+
+def _short(payload: Mapping[str, Any], report: ReadReport) -> tuple[int, int] | None:
+    """How many events a read gave and how many the record counts, where it gave fewer.
+
+    A record from before 0.26.0 has no `scope.read`. Its `scope.events` counts every copy
+    of an event, so the copies this read set aside are counted for it as well. None where
+    the record has no number to compare.
+    """
+    scope = payload.get("scope") or {}
+    found = scope.get("read") or {}
+    counted, given = found.get("events"), report.events
+    if "events" not in found:
+        counted, given = scope.get("events"), report.events + report.duplicates
+    return (given, counted) if isinstance(counted, int) and given < counted else None
+
+
+def _finds_unclear(report: ReadReport) -> bool:
+    return bool(report.times_unreadable or report.times_without_zone_left_out)
+
+
+def _held_back(source: str, payload: Mapping[str, Any], tried: Sequence[ReadReport]) -> bool:
+    """Whether *source* holds events with an unclear time that no read in *tried* gave.
+
+    A record from before 0.26.0 states a window and not whether anybody asked for it, so
+    :func:`_asked` takes it as asked for, and a source that applies the window itself holds
+    those events back. One more read, for no window, finds them. It only explains a refusal:
+    nothing is frozen from it, whatever record it gives. To a directory and a bucket qedro
+    applies the window itself, so the reads in *tried* have seen every event there.
+    """
+    if kind_of(source) in ("directory", "bucket"):
+        return False
+    if "read" in (payload.get("scope") or {}) or any(map(_finds_unclear, tried)):
+        return False
+    if not any(_short(payload, report) for report in tried):
+        return False
+    return _finds_unclear(read(source, asked=(None, None))[1])
 
 
 def differences(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -338,20 +422,24 @@ def home(record: str | Path) -> Path:
 
 def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
     """Build *record* again from *source* and *inputs*, and stage a snapshot of what
-    it was built from when that gives the same record, by its covered hash."""
+    it was built from when that gives the same record, by its covered hash, from no fewer
+    events than the record counts."""
     payload = signoff.read_record(record)
     view = _view(payload)
     since, until = window(payload)
     loaded = inputs.load()
-    events, report = read(source, since=since, until=until)
-    rebuilt = payload_of(loaded.build(events, report, since=since, until=until, view=view))
-    if signoff.digest(rebuilt) != signoff.digest(payload):
-        what = "; ".join(differences(payload, rebuilt)) or "what it states differs"
-        raise UsageError(
-            f"{source} no longer gives {Path(record).name} as it stands, so it cannot be "
-            f"frozen: {what}. The backend may have expired events or received new ones "
-            "in the window; `qedro status --against` says which activities moved"
-        )
+    others: list[tuple[list[str], ReadReport]] = []
+    # Every pair of bounds is tried: a source that applies the window itself can hold back
+    # the very events that tell them apart, so no read shows that the next one is the same.
+    for asked in _asked(payload):
+        events, report = read(source, since=since, until=until, asked=asked)
+        rebuilt = payload_of(loaded.build(events, report, since=since, until=until, view=view))
+        if signoff.digest(rebuilt) == signoff.digest(payload) and not _short(payload, report):
+            break
+        others.append((differences(payload, rebuilt), report))
+    else:
+        held_back = _held_back(source, payload, [report for _, report in others])
+        raise UsageError(_refusal(record, source, payload, others, held_back=held_back))
 
     where = home(record)
     where.mkdir(exist_ok=True)
@@ -391,6 +479,70 @@ def freeze(record: str | Path, source: str, inputs: Inputs) -> Pending:
         home=where,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         events=len(events),
+    )
+
+
+def _refusal(
+    record: str | Path,
+    source: str,
+    payload: Mapping[str, Any],
+    others: Sequence[tuple[list[str], ReadReport]],
+    *,
+    held_back: bool,
+) -> str:
+    """Why *source* cannot be frozen for *record*, from what each read gave instead, and
+    whether it held back events with an unclear time (:func:`_held_back`).
+
+    Says what differs and what the read itself reports, which qedro knows. What happened to
+    the source it does not know, so that is said as a possibility.
+    """
+    listed = set(payload.get("reasons") or ())
+    stated = (payload.get("scope") or {}).get("read") or {}
+    uncounted = [
+        o for o in others if stated.get("times_unreadable") is None and _finds_unclear(o[1])
+    ]
+    # The read that came closest, and of two as close the later, which asked for less and so
+    # saw more of the source. Where the record's qedro did not count events with an unclear
+    # time, only the reads that found some say what stands in the way.
+    what, report = min(
+        reversed(uncounted or others),
+        key=lambda o: (len(o[0]), len(listed.symmetric_difference(o[1].reasons()))),
+    )
+    short = _short(payload, report)
+    unclear = bool(uncounted) or held_back
+    said = f"{source} does not give {Path(record).name} as it stands, so it cannot be frozen"
+    if what or not short:
+        said += f": {'; '.join(what) or 'what it states differs'}"
+    said += ". "
+    if short:
+        # A record from before 0.26.0 was read over its window alone, which leaves out the
+        # events with an unclear time that the source does hold. One without any event time
+        # states no window.
+        over_window = unclear and not stated and any(window(payload))
+        over = "Over the window the record states, the" if over_window else "The"
+        said += f"{over} source gives {count(short[0], 'event')} and the record counts "
+        said += f"{short[1]}. "
+    if unclear:
+        return said + (
+            "The record was written by a qedro that did not count events with an unclear time, "
+            "and the source gives some, which this qedro counts: build it again with "
+            "`qedro ropa` and have it approved again. The source may also hold other events "
+            "than when the record was built"
+        )
+    new = [r for r in report.reasons() if r not in listed]
+    if new:
+        reasons = "a reason" if len(new) == 1 else "reasons"
+        listing = plain("; ".join(new))
+        said += f"Read now, the source gives {reasons} the record does not: {listing}. "
+    if not what and short:
+        return said + (
+            "It may have lost events the record was built from: freeze from a source that still "
+            "holds them, or build the record again with `qedro ropa` and have that one approved"
+        )
+    return said + (
+        "The source may hold other events than when the record was built, or the record may "
+        "have been built with other inputs or by another version of qedro; "
+        "`qedro status --against` says which activities moved"
     )
 
 
@@ -452,6 +604,9 @@ class Rebuilt:
     manifest: Mapping[str, Any]
     #: Whether what the rebuilt record states is what the snapshot was frozen for.
     same: bool
+    #: Whether the qedro that froze it counted the events with an unclear time (#115). One
+    #: that did not could also leave some of them out of the snapshot.
+    counted: bool
 
 
 def rebuild(manifest_path: str | Path) -> Rebuilt:
@@ -493,9 +648,13 @@ def rebuild(manifest_path: str | Path) -> Rebuilt:
     )
     since = _instant(manifest["window"].get("since"))
     until = _instant(manifest["window"].get("until"))
-    events, report = read(str(root / EVENTS), since=since, until=until)
-    Read.from_json(manifest.get("read") or {}).onto(report)
+    # Without the window: every event here is one the record was built from, and one with
+    # no readable time would be left out by it.
+    events, report = read(str(root / EVENTS))
+    carried = Read.from_json(manifest.get("read") or {})
+    carried.onto(report)
     view = str(record["kind"]).split("/", 1)[1]
     payload = payload_of(inputs.load().build(events, report, since=since, until=until, view=view))
     same = signoff.digest(payload, coverage=int(record["coverage"])) == record["record_sha256"]
-    return Rebuilt(payload=payload, manifest=manifest, same=same)
+    counted = carried.times_unreadable_left_out is not None
+    return Rebuilt(payload=payload, manifest=manifest, same=same, counted=counted)

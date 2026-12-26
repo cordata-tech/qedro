@@ -38,8 +38,47 @@ before `1.0`.
   with `Z` and the other with `+02:00`, and an Art. 30 record with such a tie can now name
   the other spelling in that check. Where the runs of one job name different timetables,
   the check now uses the latest by time and not the last one read, so its result can
-  change, from fail to pass or the other way. No approval reopens, because a sign-off
-  covers none of the three.
+  change, from fail to pass or the other way, or to or from "cannot tell" where one of the
+  timetables is not one qedro reads. No approval reopens, because a sign-off covers none
+  of the three.
+- A record says how many events have a time qedro could not place, and no longer earns the
+  mark when there are any (#115). An event whose `eventTime` is missing or cannot be read
+  was left out by `--since` or `--until`, and kept without them, and the record mentioned
+  neither. The scope statement and the reasons now say how many there were and whether they
+  were left out or kept. They also say how many events without a time zone the window left
+  out as UTC although another time zone could put them inside it. An approval of a record
+  built from such a read is needed again. When the window leaves nothing to report on and
+  at least one event was left out for one of these reasons, `qedro ropa`, `qedro quality`,
+  `qedro events` and `qedro rules` give the reasons and exit with 1. They exited with 0
+  before, and the first two wrote an empty record. `scope.read` in the JSON has the counts
+  as `times_unreadable` and `times_without_zone_left_out`, zero included, and other records
+  change only by these two fields.
+- `qedro sign --freeze` refuses a source that gives fewer events than the record counts, and
+  says both numbers (#115). Until now it could freeze a snapshot without events the record
+  was built from, when a directory, a bucket or an API had lost them since and the rest
+  still gave a record that states the same, although the documentation said it would refuse.
+  A snapshot frozen by an earlier version can lack such events, and `qedro reproduce` does
+  not say so. The number of events in a snapshot is `events` in its `manifest.json`, to
+  compare with `scope.read.events` in the record. A record from before 0.26.0 has
+  `scope.events` instead, which counts every copy of an event. A snapshot holds each event
+  once, so there it can have fewer events than that number without lacking one.
+  The freeze compares the number of events and not the events, so it can still go ahead
+  without an event of the record when at least as many late events in the window make up the
+  number and the record states the same. The source can have lost that event, or a lineage
+  API or a Kafka topic can hold it back when the freeze asks for the record's window.
+- A snapshot from `qedro sign --freeze` carries the counts of the events its window left out,
+  so `qedro reproduce` gives the same reasons (#115). For a record built without a window it
+  now keeps the events whose time cannot be read, which it left out without saying so.
+  Snapshots frozen earlier reproduce the record as it was approved, and `qedro reproduce`
+  adds a line saying that such events were not counted then. qedro 0.58.2 and earlier do not
+  know the new counts, so they can report a snapshot written from now on as not matching its
+  approval when the read had events with an unclear time.
+- `qedro sign --freeze` refuses a record that an earlier version wrote when its own read
+  finds such events, and says to build it again and have it approved again (#115). An API or
+  a topic can hold them back from that read, and the freeze can then go ahead. When it
+  refuses any other record, it now gives the reasons the read found that the record does not
+  have, such as a read stopped at the event limit, and no longer suggests that the backend
+  changed as the only cause.
 - For contributors: the `dev` extra now installs Hypothesis and mutmut (#109), and
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself
