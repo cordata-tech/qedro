@@ -284,13 +284,25 @@ version before 0.26.0 wrote it. The number is compared because the hash covers n
 without one of several runs of a job, a record can state the same.
 When the backend has expired events, or received late ones that change what the record
 states, the freeze is refused, naming the activities that differ or both numbers, and
-neither the approval nor a snapshot is written. A loss is not noticed when at least as many
-late events in the window make up for it in number and the record still states the same. The
-snapshot then holds the late events and lacks the lost ones. The freeze is also refused for
-a record that 0.58.2 or earlier wrote from events [whose time is unclear](sources.md),
-because qedro now counts them: build that record again and have it approved again. Pass
-`--vocabulary`, `--activities` and `--tags` as they were given to `qedro ropa`; the
-configuration is found as `qedro ropa` finds it.
+neither the approval nor a snapshot is written. Except in the first case listed below, the
+freeze is also refused for a record that 0.58.2 or earlier wrote from events [whose time is
+unclear](sources.md), because qedro now counts them: build that record again and have it
+approved again. Pass `--vocabulary`, `--activities` and `--tags` as they were given to
+`qedro ropa`; the configuration is found as `qedro ropa` finds it.
+
+The freeze compares the number of events and not the events themselves. It can therefore go
+ahead without an event of the record when at least as many late events in the window make up
+the number and the record still states the same. The snapshot then holds the late events and
+lacks that one. This can happen with an event the source has lost, and in two cases with an
+event the source still holds, because the freeze first asks a lineage API or a Kafka topic
+for the window the record states:
+
+- **A record that 0.58.2 or earlier wrote without a window, from events of which one has a
+  time that is missing or cannot be read.** An API that applies the window itself holds that
+  event back, and so does a topic whose broker stamped it before the window's start.
+- **A record of any version, built without `--since`, from a topic whose broker stamped an
+  event before the window's start.** The window of such a record starts at the time of its
+  first event, and the topic holds back what its broker stamped earlier.
 
 The snapshot is a directory, `record.snapshots/<id>/`, holding the events as the
 source held them in `events.ndjson`, a copy of each document the build read, and
@@ -321,7 +333,7 @@ it the same reasons.
 
 A snapshot frozen by 0.58.2 or earlier can lack events the record was built from, because
 the freeze did not compare their number. It can lack events the source had lost since, which
-`qedro reproduce` does not say. For a record built without a window it also lacks the events
+`qedro reproduce` does not say. For a record built without a window it can also lack the events
 whose time is missing or cannot be read. Such a snapshot has no count of the events with an
 unclear time, and `qedro reproduce` prints a line saying so. It gives the record as it was
 approved, with `null` for `times_unreadable` and `times_without_zone_left_out` in

@@ -74,8 +74,8 @@ from . import checks as checks_module
 from . import config as config_module
 from . import references as references_module
 from .errors import UsageError
-from .sources import Bounds, ReadReport, read, utc
-from .words import count
+from .sources import Bounds, ReadReport, kind_of, read, utc
+from .words import count, plain
 
 #: The manifest's format, raised when a qedro that reads the one before could not read the
 #: new one. A field added beside the others does not raise it: an earlier qedro reads the
@@ -326,14 +326,16 @@ def _held_back(source: str, payload: Mapping[str, Any], tried: Sequence[ReadRepo
     A record from before 0.26.0 states a window and not whether anybody asked for it, so
     :func:`_asked` takes it as asked for, and a source that applies the window itself holds
     those events back. One more read, for no window, finds them. It only explains a refusal:
-    nothing is frozen from it, whatever record it gives.
+    nothing is frozen from it, whatever record it gives. To a directory and a bucket qedro
+    applies the window itself, so the reads in *tried* have seen every event there.
     """
+    if kind_of(source) in ("directory", "bucket"):
+        return False
     if "read" in (payload.get("scope") or {}) or any(map(_finds_unclear, tried)):
         return False
     if not any(_short(payload, report) for report in tried):
         return False
-    since, until = window(payload)
-    return _finds_unclear(read(source, since=since, until=until, asked=(None, None))[1])
+    return _finds_unclear(read(source, asked=(None, None))[1])
 
 
 def differences(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -514,8 +516,10 @@ def _refusal(
     said += ". "
     if short:
         # A record from before 0.26.0 was read over its window alone, which leaves out the
-        # events with an unclear time that the source does hold.
-        over = "Over the window the record states, the" if unclear and not stated else "The"
+        # events with an unclear time that the source does hold. One without any event time
+        # states no window.
+        over_window = unclear and not stated and any(window(payload))
+        over = "Over the window the record states, the" if over_window else "The"
         said += f"{over} source gives {count(short[0], 'event')} and the record counts "
         said += f"{short[1]}. "
     if unclear:
@@ -528,7 +532,8 @@ def _refusal(
     new = [r for r in report.reasons() if r not in listed]
     if new:
         reasons = "a reason" if len(new) == 1 else "reasons"
-        said += f"Read now, the source gives {reasons} the record does not: {'; '.join(new)}. "
+        listing = plain("; ".join(new))
+        said += f"Read now, the source gives {reasons} the record does not: {listing}. "
     if not what and short:
         return said + (
             "It may have lost events the record was built from: freeze from a source that still "

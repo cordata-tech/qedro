@@ -476,6 +476,16 @@ class TestASnapshot:
         with pytest.raises(UsageError, match="the reasons the mark is withheld differ"):
             snapshot.freeze(record, source, inputs)
 
+    def test_refused_names_a_file_in_the_read_s_reason_without_backticks(self, tmp_path, capsys):
+        source = written(tmp_path / "lineage", UNCLEAR[:2])
+
+        def break_a_file(_):
+            (tmp_path / "lineage" / "broken.json").write_text("{", encoding="utf-8")
+
+        assert approve(tmp_path, source, between=break_a_file)[1] == 2
+        said = capsys.readouterr().err
+        assert "a reason the record does not: could not read broken.json (JSONDecodeError)." in said
+
 
 @contextlib.contextmanager
 def windowing(kind, raws, monkeypatch):
@@ -691,7 +701,7 @@ class TestFreezingARecordThatSaysNothingOfItsRead:
 
 def drop_the_reasons(payload):
     """What *payload* said before #115 gave a reason for an unclear time."""
-    new = (kept(1), left_out(1), unzoned(1))
+    new = (kept(1), kept(2), left_out(1), unzoned(1))
     payload["reasons"] = [r for r in payload["reasons"] if r not in new]
     payload["complete"] = not payload["reasons"]
 
@@ -821,6 +831,36 @@ class TestFreezingARecordFromBefore026WithAnUnclearTime:
         # The topic also says that its retention cut the window, which another cause explains.
         assert ("It may have lost events" if kind == "api" else "may hold other events") in said
         assert "unclear time" not in said
+
+    @pytest.mark.parametrize("kind", ["directory", "bucket"])
+    def test_reads_a_source_that_gave_every_event_only_once(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        """qedro applies the window to a directory and a bucket itself, so the read over the
+        stated window has seen every event, and another one could find nothing new."""
+        reads = []
+
+        def spy(address, **kwargs):
+            reads.append(kwargs)
+            return read(address, **kwargs)
+
+        monkeypatch.setattr(snapshot, "read", spy)
+        runs = TestAFreezeHoldsAsManyEventsAsTheRecordCounts.RUNS
+        said = self.refusal(kind, runs, tmp_path, monkeypatch, capsys, left=runs[1:])
+        assert len(reads) == 1
+        assert "The source gives 2 events and the record counts 3. It may have lost events" in said
+        assert "unclear time" not in said
+
+    @pytest.mark.parametrize("kind", ["directory", "bucket", "api", "kafka"])
+    def test_names_no_window_where_the_record_states_none(
+        self, kind, tmp_path, monkeypatch, capsys
+    ):
+        """No event of the record has a time, so it has no first or last one to state."""
+        raws = [raw("yesterday", "r1"), raw("yesterday", "r2")]
+        said = self.refusal(kind, raws, tmp_path, monkeypatch, capsys, left=raws[1:])
+        assert "The source gives 1 event and the record counts 2. The record was written" in said
+        assert "Over the window" not in said
+        assert "build it again with `qedro ropa` and have it approved again" in said
 
     @pytest.mark.parametrize("kind", ["api", "kafka"])
     def test_blames_no_unclear_time_where_the_number_is_right(

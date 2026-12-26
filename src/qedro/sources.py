@@ -218,7 +218,7 @@ class ReadFacts:
     """
 
     source: str
-    #: `directory`, `bucket`, `api` or `kafka`, decided by the address as :func:`read` does.
+    #: As :func:`kind_of` names it.
     kind: str
     files: int
     pages: int
@@ -250,6 +250,16 @@ class ReadFacts:
     domains: tuple[tuple[str, int], ...] = ()
 
 
+def kind_of(address: str) -> str:
+    """`directory`, `bucket`, `api` or `kafka`, decided by the address as :func:`read` does."""
+    scheme = address.split("://", 1)[0].lower() if _SCHEME.match(address) else ""
+    if scheme in ("http", "https"):
+        return "api"
+    if scheme == "kafka":
+        return "kafka"
+    return "bucket" if scheme in BUCKETS else "directory"
+
+
 def read_facts(
     report: ReadReport | None,
     events: Iterable[Event],
@@ -260,20 +270,9 @@ def read_facts(
     if report is None:
         return None
     times = [e.event_time for e in events if e.event_time is not None]
-    origin = report.origin
-    scheme = origin.split("://", 1)[0].lower() if _SCHEME.match(origin) else ""
-    kind = (
-        "api"
-        if scheme in ("http", "https")
-        else "kafka"
-        if scheme == "kafka"
-        else "bucket"
-        if scheme in BUCKETS
-        else "directory"
-    )
     return ReadFacts(
-        source=origin,
-        kind=kind,
+        source=report.origin,
+        kind=kind_of(report.origin),
         files=report.files,
         pages=report.pages,
         partitions=report.partitions,
