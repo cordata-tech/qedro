@@ -1,0 +1,82 @@
+# The German text of `gdpr.yaml`: the same passages under the same ids, for the German
+# file `qedro ropa --lang de` writes beside a record (#107).
+#
+# The wording is quoted, never translated here and never paraphrased. Every quote below was
+# copied on 2026-12-28 from the consolidated German text of 2016-05-04, CELEX
+# 02016R0679-20160504, which takes in the corrigenda, as the Publications Office of the EU
+# serves it from Cellar, the repository behind EUR-Lex. The Official Journal's text, CELEX
+# 32016R0679, has the same words and punctuation, so no corrigendum changes one of these
+# passages; it only sets some of the spaces after "Artikel", "Absatz" and "Absatzes"
+# as no-break spaces. Keep the punctuation as it is, the „“ quotation marks included.
+#
+# `tests/test_german_text.py` compares each quote with the excerpt of the official
+# text in `tests/fixtures/eurlex-gdpr-de/`.
+
+name: gdpr
+regulation: Verordnung (EU) 2016/679 (Datenschutz-Grundverordnung)
+source: https://eur-lex.europa.eu/eli/reg/2016/679/oj
+
+references:
+  art-5-2:
+    cite: Art. 5 Abs. 2 DSGVO
+    text: >-
+      Der Verantwortliche ist für die Einhaltung des Absatzes 1 verantwortlich und
+      muss dessen Einhaltung nachweisen können („Rechenschaftspflicht“).
+  art-6-1:
+    cite: Art. 6 Abs. 1 DSGVO
+    text: >-
+      Die Verarbeitung ist nur rechtmäßig, wenn mindestens eine der nachstehenden
+      Bedingungen erfüllt ist:
+  art-30-1-a:
+    cite: Art. 30 Abs. 1 lit. a DSGVO
+    text: >-
+      den Namen und die Kontaktdaten des Verantwortlichen und gegebenenfalls des
+      gemeinsam mit ihm Verantwortlichen, des Vertreters des Verantwortlichen sowie
+      eines etwaigen Datenschutzbeauftragten;
+  art-30-1-b:
+    cite: Art. 30 Abs. 1 lit. b DSGVO
+    text: >-
+      die Zwecke der Verarbeitung;
+  art-30-1-c:
+    cite: Art. 30 Abs. 1 lit. c DSGVO
+    text: >-
+      eine Beschreibung der Kategorien betroffener Personen und der Kategorien
+      personenbezogener Daten;
+  art-30-1-d:
+    cite: Art. 30 Abs. 1 lit. d DSGVO
+    text: >-
+      die Kategorien von Empfängern, gegenüber denen die personenbezogenen Daten
+      offengelegt worden sind oder noch offengelegt werden, einschließlich Empfänger
+      in Drittländern oder internationalen Organisationen;
+  art-30-1-e:
+    cite: Art. 30 Abs. 1 lit. e DSGVO
+    text: >-
+      gegebenenfalls Übermittlungen von personenbezogenen Daten an ein Drittland
+      oder an eine internationale Organisation, einschließlich der Angabe des
+      betreffenden Drittlands oder der betreffenden internationalen Organisation,
+      sowie bei den in Artikel 49 Absatz 1 Unterabsatz 2 genannten
+      Datenübermittlungen die Dokumentierung geeigneter Garantien;
+  art-30-1-f:
+    cite: Art. 30 Abs. 1 lit. f DSGVO
+    text: >-
+      wenn möglich, die vorgesehenen Fristen für die Löschung der verschiedenen
+      Datenkategorien;
+  art-30-1-g:
+    cite: Art. 30 Abs. 1 lit. g DSGVO
+    text: >-
+      wenn möglich, eine allgemeine Beschreibung der technischen und
+      organisatorischen Maßnahmen gemäß Artikel 32 Absatz 1.
+
+# Which reference each field answers, as in `gdpr.yaml`.
+fields:
+  record: art-5-2
+  controller: art-30-1-a
+  purpose: art-30-1-b
+  legal_basis: art-6-1
+  data_category: art-30-1-c
+  special_category: art-30-1-c
+  subject_type: art-30-1-c
+  recipients: art-30-1-d
+  residency: art-30-1-e
+  retention: art-30-1-f
+  security_measures: art-30-1-g

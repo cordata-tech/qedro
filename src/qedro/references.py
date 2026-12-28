@@ -12,15 +12,19 @@ whether the value meets it.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from . import document
 from .errors import ConfigError
+from .german import DE, EN, German
 
 DEFAULT = "gdpr.yaml"
+
+#: The official text of the shipped document per language, under the same ids.
+SHIPPED = {EN: DEFAULT, DE: "gdpr.de.yaml"}
 
 
 @dataclass(frozen=True)
@@ -42,10 +46,19 @@ class References:
     fields: Mapping[str, str] = field(default_factory=dict)
     origin: str = ""
 
+    @property
+    def shipped(self) -> bool:
+        """Whether this is qedro's own document, and not one an organisation wrote."""
+        return self.origin in {_shipped(name) for name in SHIPPED.values()}
+
     def answers(self, field_name: str) -> Reference | None:
         """The requirement a field answers, or None where the document names none."""
         ref = self.fields.get(field_name)
         return self.by_id.get(ref) if ref else None
+
+
+def _shipped(name: str) -> str:
+    return f"{name} (shipped)"
 
 
 def load(path: str | Path | None = None) -> References:
@@ -56,9 +69,26 @@ def load(path: str | Path | None = None) -> References:
     """
     if path is None:
         source = resources.files(f"{__package__}.regulations").joinpath(DEFAULT)
-        return parse(source.read_text(encoding="utf-8"), origin=f"{DEFAULT} (shipped)")
+        return parse(source.read_text(encoding="utf-8"), origin=_shipped(DEFAULT))
     file = Path(path)
     return _build(document.read(file), origin=str(file))
+
+
+def in_german(references: References) -> References:
+    """The regulation's official German text and German citations in place of the shipped
+    document (#107). One an organisation wrote stays as it wrote it."""
+    if not references.shipped:
+        return references
+    source = resources.files(f"{__package__}.regulations").joinpath(SHIPPED[DE])
+    german = parse(source.read_text(encoding="utf-8"), origin=_shipped(SHIPPED[DE]))
+    return replace(
+        german,
+        regulation=German(german.regulation),
+        by_id={
+            key: replace(r, cite=German(r.cite), text=German(r.text))
+            for key, r in german.by_id.items()
+        },
+    )
 
 
 def parse(text: str, *, origin: str = "") -> References:

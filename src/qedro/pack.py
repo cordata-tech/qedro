@@ -30,7 +30,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from . import ZIP_EPOCH, __version__, signoff, snapshot, words
+from . import ZIP_EPOCH, __version__, signoff, snapshot, translation, words
 from .errors import UsageError
 
 #: Formats a projection renders beside its JSON, under the same name.
@@ -125,6 +125,8 @@ def _documents(root: Path) -> tuple[list[tuple[Path, Mapping[str, Any]]], int]:
     passed_over = 0
     for path in sorted(root.rglob("*.json")):
         if path.name.endswith(".signoff.json") or snapshot.within(path, root):
+            continue
+        if translation.is_translation(path):
             continue
         try:
             payload = signoff.read_record(path)

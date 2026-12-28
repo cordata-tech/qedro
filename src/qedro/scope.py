@@ -21,7 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from . import words
+from . import german, words
+from .german import EN, say
 from .sources import ReadFacts, passed_over_text
 
 
@@ -51,6 +52,9 @@ class Scope:
     #: times read as UTC from it (#111), and the events whose time is unclear (#115); its
     #: other counts are in the fields above.
     read: ReadFacts | None = None
+    #: The language the sentences below are in: German for the second build that
+    #: `qedro ropa --lang de` makes (#107). It words the statement and decides nothing.
+    lang: str = EN
 
     #: The standing sentence, overridden per projection. Deliberately factual
     #: about what was not examined rather than advisory about what that means
@@ -85,10 +89,25 @@ class Scope:
             return ""
         parts = []
         if self.domains_guessed:
-            parts.append(f"{', '.join(self.domains_guessed)} guessed from the job namespace")
+            names = ", ".join(self.domains_guessed)
+            parts.append(
+                say(
+                    self.lang,
+                    f"{names} guessed from the job namespace",
+                    f"{names} aus dem Namensraum des Jobs vermutet",
+                )
+            )
         if self.domains_mapped:
-            parts.append(f"{', '.join(self.domains_mapped)} from a mapping rule")
-        return "; ".join(parts)
+            names = ", ".join(self.domains_mapped)
+            parts.append(
+                say(
+                    self.lang,
+                    f"{names} from a mapping rule",
+                    f"{names} aus einer Regel in der Zuordnungsdatei",
+                )
+            )
+        text = "; ".join(parts)
+        return say(self.lang, text, text)
 
     def silent_reason(self) -> str:
         """The withholding reason for silent domains, or "" when none are.
@@ -99,27 +118,39 @@ class Scope:
         """
         if not self.domains_silent:
             return ""
-        reason = (
-            f"declared in scope but produced no lineage in the window: "
-            f"{', '.join(self.domains_silent)}"
-        )
+        silent = ", ".join(self.domains_silent)
+        reason = f"declared in scope but produced no lineage in the window: {silent}"
+        grund = f"als Teil des Geltungsbereichs deklariert, aber ohne Lineage im Zeitraum: {silent}"
         if self.domains_guessed:
             n = len(self.domains_guessed)
+            guessed = ", ".join(self.domains_guessed)
             reason += (
                 f" — the {words.plural(n, 'domain', 'domains')} in view named "
-                f"{', '.join(self.domains_guessed)} {words.plural(n, 'was', 'were')} guessed "
+                f"{guessed} {words.plural(n, 'was', 'were')} guessed "
                 "from the job namespace, and a wrong guess reads the same as silence; "
                 "`domain:` on a mapping rule overrides the guess"
             )
-        return reason
+            grund += (
+                f" — {words.plural(n, 'die betrachtete Domäne', 'die betrachteten Domänen')} "
+                f"{guessed} {words.plural(n, 'wurde', 'wurden')} aus dem Namensraum des Jobs "
+                "vermutet, und eine falsche Vermutung sieht genauso aus wie fehlende Lineage; "
+                "`domain:` in einer Regel der Zuordnungsdatei ersetzt die Vermutung"
+            )
+        return say(self.lang, reason, grund)
 
     def window(self) -> str:
         """The window as resolved, not as typed."""
         if self.since is None and self.until is None:
-            return "all events available from the source"
+            return say(
+                self.lang,
+                "all events available from the source",
+                "alle in der Quelle verfügbaren Ereignisse",
+            )
         start = self.since.isoformat() if self.since else "the earliest event available"
         end = self.until.isoformat() if self.until else "the latest event available"
-        return f"{start} to {end}"
+        von = self.since.isoformat() if self.since else "vom frühesten verfügbaren Ereignis"
+        bis = self.until.isoformat() if self.until else "zum spätesten verfügbaren Ereignis"
+        return say(self.lang, f"{start} to {end}", f"{von} bis {bis}")
 
     def lines(self) -> tuple[tuple[str, str], ...]:
         """Projection-specific summary lines, as label and value.
@@ -140,27 +171,78 @@ class Scope:
         """
         common = []
         if self.passed_over:
-            common.append(("passed over", passed_over_text(self.passed_over)))
-        if self.duplicates:
-            copies = words.count(self.duplicates, "record")
-            common.append(("duplicates", f"{copies} identical to one already read, counted once"))
-        if self.read is not None and self.read.times_without_zone:
-            times = words.count(self.read.times_without_zone, "event time")
-            were = words.plural(self.read.times_without_zone, "was", "were")
-            common.append(("time zone", f"{times} had no time zone and {were} read as UTC"))
-        if self.read is not None and self.read.times_unreadable:
-            events = words.count(self.read.times_unreadable, "event")
-            were = words.plural(self.read.times_unreadable, "was", "were")
-            done = "left out of the window" if self.read.untimed_left_out else "kept"
-            unread = f"{events} whose time is missing or cannot be read {were} {done}"
-            common.append(("event times", unread))
-        if self.read is not None and self.read.times_without_zone_left_out:
-            events = words.count(self.read.times_without_zone_left_out, "event")
-            were = words.plural(self.read.times_without_zone_left_out, "was", "were")
-            them = words.plural(self.read.times_without_zone_left_out, "it", "them")
-            unzoned = (
-                f"{events} without a time zone {were} left out when read as UTC, and another "
-                f"time zone could put {them} inside the window"
+            common.append(
+                (
+                    say(self.lang, "passed over", "nicht gelesen"),
+                    passed_over_text(self.passed_over, self.lang),
+                )
             )
-            common.append(("window edge", unzoned))
+        if self.duplicates:
+            n = self.duplicates
+            copies = words.count(n, "record")
+            common.append(
+                (
+                    say(self.lang, "duplicates", "Duplikate"),
+                    say(
+                        self.lang,
+                        f"{copies} identical to one already read, counted once",
+                        f"{german.count(n, 'Eintrag ist', 'Einträge sind')} mit einem bereits "
+                        f"gelesenen identisch und {words.plural(n, 'wurde', 'wurden')} nur einmal "
+                        "gezählt",
+                    ),
+                )
+            )
+        if self.read is not None and self.read.times_without_zone:
+            n = self.read.times_without_zone
+            times = words.count(n, "event time")
+            were = words.plural(n, "was", "were")
+            common.append(
+                (
+                    say(self.lang, "time zone", "Zeitzone"),
+                    say(
+                        self.lang,
+                        f"{times} had no time zone and {were} read as UTC",
+                        f"{german.count(n, 'Ereigniszeit hatte', 'Ereigniszeiten hatten')} keine "
+                        f"Zeitzone und {words.plural(n, 'wurde', 'wurden')} als UTC gelesen",
+                    ),
+                )
+            )
+        if self.read is not None and self.read.times_unreadable:
+            n = self.read.times_unreadable
+            events = words.count(n, "event")
+            were = words.plural(n, "was", "were")
+            done = "left out of the window" if self.read.untimed_left_out else "kept"
+            getan = (
+                "nicht in den Zeitraum aufgenommen" if self.read.untimed_left_out else "behalten"
+            )
+            common.append(
+                (
+                    say(self.lang, "event times", "Ereigniszeiten"),
+                    say(
+                        self.lang,
+                        f"{events} whose time is missing or cannot be read {were} {done}",
+                        f"{german.count(n, 'Ereignis, dessen', 'Ereignisse, deren')} Zeit fehlt "
+                        f"oder nicht lesbar ist, {words.plural(n, 'wurde', 'wurden')} {getan}",
+                    ),
+                )
+            )
+        if self.read is not None and self.read.times_without_zone_left_out:
+            n = self.read.times_without_zone_left_out
+            events = words.count(n, "event")
+            were = words.plural(n, "was", "were")
+            them = words.plural(n, "it", "them")
+            common.append(
+                (
+                    say(self.lang, "window edge", "Rand des Zeitraums"),
+                    say(
+                        self.lang,
+                        f"{events} without a time zone {were} left out when read as UTC, and "
+                        f"another time zone could put {them} inside the window",
+                        f"{german.count(n, 'Ereignis', 'Ereignisse')} ohne Zeitzone "
+                        f"{words.plural(n, 'wurde', 'wurden')}, als UTC gelesen, nicht "
+                        "aufgenommen, und mit einer anderen Zeitzone "
+                        f"{words.plural(n, 'könnte es', 'könnten sie')} im Zeitraum liegen",
+                    ),
+                )
+            )
         return (*self.lines(), *common)

@@ -74,6 +74,7 @@ from . import checks as checks_module
 from . import config as config_module
 from . import references as references_module
 from .errors import UsageError
+from .german import EN
 from .sources import Bounds, ReadReport, kind_of, read, utc
 from .words import count, plain
 
@@ -234,9 +235,12 @@ class Loaded:
         since: datetime | None,
         until: datetime | None,
         view: str = "art30",
+        lang: str = EN,
     ):
         """The record `qedro ropa` builds from *events*: one code path for the command,
-        the freeze and the rebuild, so the three cannot drift apart."""
+        the freeze and the rebuild, so the three cannot drift apart. *lang* is German for
+        the second build `--lang de` makes (#107), and the freeze and the rebuild leave it
+        out."""
         record = ropa.build(
             events,
             config=self.settings,
@@ -247,6 +251,7 @@ class Loaded:
             declared=self.declared,
             references=self.references,
             tags=self.tags,
+            lang=lang,
         )
         # The field checks (#51), beside the record and outside what it states.
         if self.checklist is not None:

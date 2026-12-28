@@ -403,6 +403,40 @@ processing is lawful. qedro does not read the file back: sign, compare and keep 
 `.json`, which holds everything and is the record. JSON-LD leaves out the explanations,
 the regulation's wording and which system each job ran on (#94).
 
+**`--lang de` adds the German for the JSON record's texts.**
+`qedro ropa … --out record.json --lang de` writes `record.json` as it always does, in
+English, and `record.de.json` beside it:
+
+```json
+{
+  "qedro_translation": 1,
+  "language": "de",
+  "record": {"file": "record.json", "sha256": "4ed6aafb…"},
+  "texts": {
+    "/record/title": "Verzeichnis von Verarbeitungstätigkeiten — ACME Finanz GmbH, ab 2026-08-10",
+    "/scope/statement/0/label": "Quelle"
+  },
+  "untranslated": ["/explain/controller/text", "/checks/caveat"]
+}
+```
+
+Each key under `texts` is the place of a text in `record.json`, written as a JSON Pointer
+(RFC 6901), so a program that shows the record, such as the console, can show the German
+there instead. The title, the verdict with its reasons, the gaps, the scope statement and
+the regulation's passages have German; the passages are the GDPR's official German text.
+`untranslated` lists the texts qedro wrote that have none yet: the explanations, the field
+checks, the field review, the sign-off's texts, the levels a rule is stated at and the
+kinds of storage and engine. Names, purposes and everything from `qedro.yaml`, the
+vocabulary or a `references:` or `checks:` document of your own stay as they were written
+and are in neither list, and so are codes meant for programs, such as `"provenance": "mapping"`.
+
+`sha256` is the hash of the `record.json` file the texts belong to. Where it differs from
+the file beside it, the record was written again without `--lang de`, and the German may
+describe an earlier one. The record is what gets signed, compared and kept: an approval
+covers `record.json` alone, `qedro status`, `qedro rules` and `qedro pack` pass the German
+file by, and `qedro sign` and `qedro diff` refuse it. The option needs `--out` with a name
+ending in `.json`, and the deployer view and the other formats have no German yet.
+
 **xlsx is the one an auditor asks for**, and it is the only output that has to
 survive being forwarded. Two sheets: the activities, and the scope. The verdict
 sits above the table on the first sheet rather than behind it, because a caveat

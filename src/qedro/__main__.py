@@ -49,12 +49,14 @@ from . import (
     tablehistory,
     tablemetadata,
     tagexport,
+    translation,
     vocabulary,
     words,
 )
 from . import config as config_module
 from . import references as references_module
 from .errors import ConfigError, QedroError, UsageError
+from .german import DE, EN
 from .mark import Completeness
 from .scope import Scope
 from .sources import passed_over_text, read
@@ -267,8 +269,10 @@ def _ropa(
     signoff_path: str | None = None,
     explain_values: bool = False,
     tags_paths: Sequence[str] = (),
+    lang: str = EN,
 ) -> int:
     fmt = _format(fmt, out)
+    beside = _german_beside(fmt, out, view) if lang == DE else None
     # `--vocabulary` beats `vocabulary:` in the config, which beats the shipped
     # default. The flag is what someone reaches for while trying one out. Every
     # document is read before the events, and the build is the one `qedro sign
@@ -292,7 +296,7 @@ def _ropa(
         # the two views share purpose and legal basis instead of restating them.
         record = deployer.build(record, events, report=report, since=since, until=until)
 
-    return _emit(
+    code = _emit(
         record,
         fmt=fmt,
         out=out,
@@ -301,6 +305,34 @@ def _ropa(
         signers=_signers(loaded.settings),
         explain_values=explain_values and view != "deployer",
     )
+    if beside is not None and out:
+        german = loaded.build(events, report, since=since, until=until, lang=DE)
+        # What `_emit` found out about the record goes with it: the file it was written
+        # to, and where it stands against a sign-off.
+        german.file, german.signoff = record.file, record.signoff
+        german.field_review = record.field_review
+        written = translation.document(german, Path(out))
+        beside.write_text(translation.dumps(written), encoding="utf-8")
+        print(
+            f"  wrote {beside}  {words.count(len(written['texts']), 'text')} in German, "
+            f"{len(written['untranslated'])} still in English"
+        )
+    return code
+
+
+def _german_beside(fmt: str, out: str | None, view: str) -> Path:
+    """Where `--lang de` writes its file, or why it cannot, before an event is read (#107)."""
+    if view == "deployer":
+        raise UsageError(
+            "--lang de covers the Art. 30 record, and the deployer view has no German yet — "
+            "leave out --lang de or --view deployer"
+        )
+    if fmt != "json" or not out:
+        raise UsageError(
+            "--lang de writes the German texts beside a JSON record, and the other outputs "
+            "have no German yet — use --out with a file name that ends in .json"
+        )
+    return translation.path_for(out)
 
 
 def _quality(
@@ -804,6 +836,8 @@ def _status(
     for path in sorted(root.rglob("*.json")):
         if path.name.endswith(".signoff.json") or snapshot.within(path, root):
             continue
+        if translation.is_translation(path):
+            continue
         try:
             payload = signoff.read_record(path)
         except UsageError:
@@ -952,6 +986,8 @@ def _held(directory: str, settings: config_module.Config) -> list[rules.Held]:
     for path in sorted(root.rglob("*.json")):
         if path.name.endswith(".signoff.json") or snapshot.within(path, root):
             continue
+        if translation.is_translation(path):
+            continue
         try:
             payload = signoff.read_record(path)
         except UsageError:
@@ -1077,6 +1113,8 @@ def _currency(
     passed_over: list[dict] = []
     for path in sorted(root.rglob("*.json")):
         if path.name.endswith(".signoff.json") or snapshot.within(path, root):
+            continue
+        if translation.is_translation(path):
             continue
         name = str(path.relative_to(root))
         try:
@@ -1504,6 +1542,13 @@ def main(argv: list[str] | None = None) -> int:
         help="output format. Defaults to the one implied by --out, else text",
     )
     ropa_cmd.add_argument("--out", help="write to this file instead of standard output")
+    ropa_cmd.add_argument(
+        "--lang",
+        choices=(EN, DE),
+        default=EN,
+        help="de: with --out record.json, also write record.de.json with the record's texts "
+        "in German. The record itself stays in English (default: en)",
+    )
     ropa_cmd.add_argument(
         "--signoff",
         metavar="FILE",
@@ -2162,6 +2207,7 @@ def main(argv: list[str] | None = None) -> int:
                 tags_paths=args.tags,
                 signoff_path=args.signoff,
                 explain_values=args.explain,
+                lang=args.lang,
             )
     except QedroError as exc:
         # What the user wrote, handed back as a sentence rather than a
