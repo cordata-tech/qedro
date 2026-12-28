@@ -8,6 +8,14 @@ before `1.0`.
 
 ## Unreleased
 
+- `qedro ropa --lang de --out record.json` also writes `record.de.json`: the German for the
+  record's title, its verdict with the reasons, the gaps, the scope statement and the GDPR
+  passages it quotes, which come from the regulation's official German text (#107). Each
+  text is listed by its place in `record.json`, which stays in English and does not change,
+  so an approval of it still stands. The file names the texts that have no German yet, such
+  as the explanations and the field checks, and the SHA-256 of the record it belongs to. No
+  command takes it for a record. The option is for the JSON output of the Art. 30 record
+  only, and qedro refuses it for the deployer view and for every other format.
 - `qedro init <source>` writes a first `qedro.yaml` from the events: one entry for each
   group of jobs, saying what the group reads and writes, with the controller and every
   purpose and legal basis left blank (#105). It suggests no answers, a record built with

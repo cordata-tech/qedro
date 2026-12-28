@@ -145,7 +145,9 @@ What has caught real defects in this repository, rather than general advice:
   governs), `starter` (`qedro init`, a first qedro.yaml with nothing answered), `pack`
   (`qedro pack`, a records directory's records for one scope in one
   ZIP), `explain`, `render`, `pdf`, `xlsx`, `linked` (the
-  Art. 30 record as JSON-LD, laid out by `profiles/`), `sources` (reading
+  Art. 30 record as JSON-LD, laid out by `profiles/`), `german` (a German sentence
+  beside its English one, with `say`), `translation` (`qedro ropa --lang de`, the file of
+  German texts beside the record), `sources` (reading
   events), `tagexport` (a catalog's tag export, `--tags`) and `config`.
 - `tests/fixtures/` — real captures from dbt, Airflow and Spark. A new emitter's capture,
   with a README naming its version and the command that produced it, is a welcome

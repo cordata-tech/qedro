@@ -80,6 +80,11 @@ class Checklist:
     checks: tuple[Check, ...]
     origin: str
 
+    @property
+    def shipped(self) -> bool:
+        """Whether this is qedro's own set, and not one an organisation wrote."""
+        return self.origin == f"{DEFAULT} (shipped)"
+
 
 def load(path: str | Path | None = None) -> Checklist:
     """A check document, or the set qedro ships. What the user wrote raises."""

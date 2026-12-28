@@ -41,9 +41,10 @@ from . import provenance as provenance_module
 from . import quality as quality_module
 from .config import DEFAULT_KEYS
 from .errors import UsageError
+from .german import EN, German, say
 from .ropa import ART30_ASSERTED_ONLY, ART30_COVERED, ART30_ITEMS, Activity, Record
 from .scope import Scope
-from .sources import ReadFacts
+from .sources import ReadFacts, unreadable_in
 from .vocabulary import Vocabulary
 
 #: The shape of the JSON documents, which `qedro diff` needs before it can
@@ -70,6 +71,7 @@ BADGE = {
 #: same words rather than composing its own. The erasure record's depends on what
 #: the tombstone reported, so it comes from `Tombstone.earned()`.
 EARNED_ART30 = "every activity stands on emitted evidence"
+EARNED_ART30_DE = "jede Verarbeitungstätigkeit beruht auf gesendeten Belegen"
 EARNED_QUALITY = "this history accounts for every dataset in view"
 EARNED_PROVENANCE = "every step ran under a signed commit"
 EARNED_DEPLOYER = "every AI use case in view stands on emitted evidence"
@@ -109,7 +111,12 @@ def heading(record: object) -> str:
 
 @heading.register
 def _(record: Record) -> str:
-    return f"Record of processing activities — {record.controller.name or 'no controller declared'}"
+    who = record.controller.name
+    return say(
+        record.lang,
+        f"Record of processing activities — {who or 'no controller declared'}",
+        f"Verzeichnis von Verarbeitungstätigkeiten — {who or 'kein Verantwortlicher benannt'}",
+    )
 
 
 @heading.register
@@ -139,11 +146,12 @@ def _period(scope: Scope) -> str:
     if since and until:
         if since.date() == until.date():
             return f", {since:%Y-%m-%d}"
-        return f", {since:%Y-%m-%d} to {until:%Y-%m-%d}"
+        to = say(scope.lang, "to", "bis")
+        return f", {since:%Y-%m-%d} {to} {until:%Y-%m-%d}"
     if since:
-        return f", from {since:%Y-%m-%d}"
+        return f", {say(scope.lang, 'from', 'ab')} {since:%Y-%m-%d}"
     if until:
-        return f", until {until:%Y-%m-%d}"
+        return f", {say(scope.lang, 'until', 'bis')} {until:%Y-%m-%d}"
     return ""
 
 
@@ -155,7 +163,10 @@ def title(record: object) -> str:
     others. Empty for a document that is not a record.
     """
     head = heading(record)
-    return head + _period(record.scope) if head else ""  # type: ignore[attr-defined]
+    if not head:
+        return ""
+    named = head + _period(record.scope)  # type: ignore[attr-defined]
+    return German(named) if isinstance(head, German) else named
 
 
 def _record_json(record: object) -> dict[str, object] | None:
@@ -419,12 +430,29 @@ def _scope_rows(scope: Scope) -> list[tuple[str, str]]:
     # A source is one name, marked here; a comparison's is a phrase naming two,
     # marked where it is built, and left as it is (#74).
     source = scope.source if "`" in scope.source else words.code(scope.source)
-    rows = [("source", source if scope.source else "unknown"), ("window", scope.window())]
+    lang = scope.lang
+    rows = [
+        (
+            say(lang, "source", "Quelle"),
+            say(lang, source, source) if scope.source else say(lang, "unknown", "nicht bekannt"),
+        ),
+        (say(lang, "window", "Zeitraum"), scope.window()),
+    ]
     rows += scope.statement()
     if scope.domains_source():
-        rows.append(("domains", scope.domains_source()))
+        rows.append((say(lang, "domains", "Domänen"), scope.domains_source()))
     if scope.domains_silent:
-        rows.append(("silent", f"{', '.join(scope.domains_silent)} (in scope, no lineage)"))
+        silent = ", ".join(scope.domains_silent)
+        rows.append(
+            (
+                say(lang, "silent", "ohne Lineage"),
+                say(
+                    lang,
+                    f"{silent} (in scope, no lineage)",
+                    f"{silent} (im Geltungsbereich, keine Lineage)",
+                ),
+            )
+        )
     return rows
 
 
@@ -655,7 +683,12 @@ def _provenance_cell(activity: Activity) -> str:
 
 
 def _dumps(payload: dict[str, object], record: object, indent: int) -> str:
-    """The JSON, with the sign-off added when `--signoff` attached one (#40).
+    """The JSON of a record, whole."""
+    return _json.dumps(_whole(payload, record), indent=indent, ensure_ascii=False) + "\n"
+
+
+def _whole(payload: dict[str, object], record: object) -> dict[str, object]:
+    """The document, with the sign-off added when `--signoff` attached one (#40).
 
     Added only then, so a record nobody signed is byte-identical to before, and
     left out of the hash a sign-off names, so adding it changes nothing it covers.
@@ -726,7 +759,7 @@ def _dumps(payload: dict[str, object], record: object, indent: int) -> str:
             "describe": review.describe(),
             "caveat": review.CAVEAT,
         }
-    return _json.dumps(payload, indent=indent, ensure_ascii=False) + "\n"
+    return payload
 
 
 @singledispatch
@@ -743,7 +776,7 @@ def json(record: object, *, indent: int = 2) -> str:
     raise TypeError(f"no json rendering for {type(record).__name__}")
 
 
-def _read_json(facts: ReadFacts | None) -> dict[str, Any] | None:
+def _read_json(facts: ReadFacts | None, lang: str = EN) -> dict[str, Any] | None:
     """What the read found (#57), with times in ISO form; None when nothing was read."""
     if facts is None:
         return None
@@ -755,7 +788,7 @@ def _read_json(facts: ReadFacts | None) -> dict[str, Any] | None:
         "partitions": facts.partitions,
         "events": facts.events,
         "skipped_records": facts.skipped_records,
-        "unreadable": list(facts.unreadable),
+        "unreadable": [unreadable_in(entry, lang) for entry in facts.unreadable],
         "passed_over": list(facts.passed_over),
         "duplicates": facts.duplicates,
         "conflicting": facts.conflicting,
@@ -772,7 +805,13 @@ def _read_json(facts: ReadFacts | None) -> dict[str, Any] | None:
 
 @json.register
 def _(record: Record, *, indent: int = 2) -> str:
-    payload = {
+    return _json.dumps(art30_payload(record), indent=indent, ensure_ascii=False) + "\n"
+
+
+def art30_payload(record: Record) -> dict[str, object]:
+    """The Art. 30 record's document before it becomes text: what `record.json` holds,
+    and what the German file (`translation.py`, #107) takes its texts and places from."""
+    payload: dict[str, object] = {
         "qedro": _document("ropa", "art30"),
         "controller": {
             "name": record.controller.name,
@@ -781,7 +820,7 @@ def _(record: Record, *, indent: int = 2) -> str:
             "dpo": record.controller.dpo,
         },
         "vocabulary": record.vocabulary,
-        "activities": [_activity_json(a) for a in record.activities],
+        "activities": [_activity_json(a, record.lang) for a in record.activities],
         "declared": [_declared_json(d) for d in record.declared],
         # Every dataset the activities read or write, and where it lives (#39).
         "datasets": [
@@ -862,15 +901,15 @@ def _(record: Record, *, indent: int = 2) -> str:
             },
             "passed_over": list(record.scope.passed_over),
             "duplicates": record.scope.duplicates,
-            "read": _read_json(record.scope.read),
+            "read": _read_json(record.scope.read, record.lang),
             "statement": [
                 {"label": label, "text": text} for label, text in _scope_rows(record.scope)
             ],
-            "out_of_view": record.scope.OUT_OF_VIEW,
+            "out_of_view": record.scope.out_of_view(),
         },
         "complete": record.complete,
         # The sentence the mark finishes, whether or not it was earned.
-        "earned": EARNED_ART30,
+        "earned": say(record.lang, EARNED_ART30, EARNED_ART30_DE),
         "reasons": list(record.completeness.reasons),
         # Where each value came from in a sentence, which requirement it
         # answers, and what it rests on (#48). Beside the activities rather
@@ -882,7 +921,7 @@ def _(record: Record, *, indent: int = 2) -> str:
         # by the verdict above. Present only where checks ran.
         **({"checks": _field_checks_json(record.checks)} if record.checks is not None else {}),
     }
-    return _dumps(payload, record, indent)
+    return _whole(payload, record)
 
 
 def _explanation_json(e: explain.Explanation) -> dict[str, object]:
@@ -1035,7 +1074,7 @@ def _declared_json(entry) -> dict[str, object]:
     }
 
 
-def _activity_json(activity: Activity) -> dict[str, object]:
+def _activity_json(activity: Activity, lang: str = EN) -> dict[str, object]:
     return {
         "job": activity.key,
         "namespace": activity.namespace,
@@ -1100,7 +1139,7 @@ def _activity_json(activity: Activity) -> dict[str, object]:
         "first_seen": _when(activity.first_seen),
         "last_seen": _when(activity.last_seen),
         "evidenced": activity.evidenced,
-        "gaps": activity.gaps(),
+        "gaps": activity.gaps(lang),
         # What ran the job and where what it writes lives, as its events say
         # (#39); `null` where they say nothing.
         "ran_on": activity.stack.ran_on or None,

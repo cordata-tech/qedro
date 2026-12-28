@@ -31,11 +31,12 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from . import german, scope, words
 from . import references as references_module
-from . import scope, words
 from . import stack as stack_module
 from .config import DEFAULT_KEYS, SYSTEM, Config, Controller, Rule, Stated
 from .events import Event
+from .german import DE, EN, say
 from .mark import Completeness
 from .references import References
 from .signoff import Standing
@@ -73,6 +74,21 @@ ART30_COVERED = frozenset({"a", "b", "c", "d", "e", "f", "g"})
 #: without saying whether one happened, and naming the item bare read as if it did.
 ART30_REPORTED_AS: Mapping[str, str] = {
     "e": "residency reported, not whether data went to a third country",
+}
+
+#: The same items in the regulation's own German words, as the scope statement names them
+#: after "Felder für" (#107), and :data:`ART30_REPORTED_AS` in German.
+ART30_ITEMS_DE: Mapping[str, str] = {
+    "a": "den Verantwortlichen",
+    "b": "die Zwecke",
+    "c": "Kategorien betroffener Personen und personenbezogener Daten",
+    "d": "Kategorien von Empfängern",
+    "e": "Übermittlungen an Drittländer",
+    "f": "Fristen für die Löschung",
+    "g": "technische und organisatorische Maßnahmen",
+}
+ART30_REPORTED_AS_DE: Mapping[str, str] = {
+    "e": "Speicherort erfasst, nicht aber, ob Daten in ein Drittland gelangt sind",
 }
 
 #: Items no lineage carries, so the record can only ever hold what somebody
@@ -242,16 +258,39 @@ class Activity:
     def values_for(self, key: str) -> tuple[str, ...]:
         return tuple(c.value for c in self.classification if c.key == key)
 
-    def gaps(self) -> list[str]:
+    def gaps(self, lang: str = EN) -> list[str]:
         """Why this activity is not fully evidenced, in a reviewer's words."""
         out = []
-        for label, sourced in (("purpose", self.purpose), ("legal basis", self.legal_basis)):
+        # In German with the articles and pronouns each noun takes.
+        fields = (
+            ("purpose", self.purpose, "kein Zweck", "der Zweck", "den"),
+            (
+                "legal basis",
+                self.legal_basis,
+                "keine Rechtsgrundlage",
+                "die Rechtsgrundlage",
+                "die",
+            ),
+        )
+        for label, sourced, kein, der, den in fields:
             if not sourced.value:
-                out.append(f"no {label} declared")
+                out.append(say(lang, f"no {label} declared", f"{kein} deklariert"))
             elif sourced.provenance is Provenance.MAPPING:
-                out.append(f"{label} came from the mapping file, not from an emitted facet")
+                out.append(
+                    say(
+                        lang,
+                        f"{label} came from the mapping file, not from an emitted facet",
+                        f"{der} stammt aus der Zuordnungsdatei, nicht aus einem gesendeten Facet",
+                    )
+                )
             if sourced.unrecognised:
-                out.append(f"{sourced.value!r} is not a {label} the vocabulary defines")
+                out.append(
+                    say(
+                        lang,
+                        f"{sourced.value!r} is not a {label} the vocabulary defines",
+                        f"„{sourced.value}“ ist {kein}, {den} das Vokabular definiert",
+                    )
+                )
         return out
 
 
@@ -269,13 +308,18 @@ class LeftOut:
     #: `(dataset, key, value)`. Each contradicts the rule, and withholds the mark.
     personal_data: tuple[tuple[str, str, str], ...] = ()
 
-    def contradiction(self) -> str:
+    def contradiction(self, lang: str = EN) -> str:
         """The job and what contradicts its rule, one clause per dataset."""
         by_dataset: dict[str, list[str]] = {}
         for dataset, key, value in self.personal_data:
             by_dataset.setdefault(dataset, []).append(f"{key} {value}")
-        return f"{words.code(self.job)}, which touches " + "; ".join(
+        touched = "; ".join(
             f"{words.code(dataset)} ({', '.join(tags)})" for dataset, tags in by_dataset.items()
+        )
+        return say(
+            lang,
+            f"{words.code(self.job)}, which touches {touched}",
+            f"{words.code(self.job)} verwendet {touched}",
         )
 
 
@@ -295,11 +339,17 @@ class ExportScope:
     repeated: int = 0
     gone: int = 0
 
-    def line(self) -> str:
+    def line(self, lang: str = EN) -> str:
+        """The scope's `tag export` row; `aus` builds the same sentence in German."""
         out = (
             f"{words.code(self.origin)}: {self.tags} {words.plural(self.tags, 'tag', 'tags')} on "
             f"{self.tables} {words.plural(self.tables, 'table', 'tables')}, read as what the "
             "catalog held when it was exported, not as evidence from a run"
+        )
+        aus = (
+            f"{words.code(self.origin)}: {german.count(self.tags, 'Tag', 'Tags')} zu "
+            f"{german.count(self.tables, 'Tabelle', 'Tabellen')}, gelesen als Stand des Katalogs "
+            "zum Zeitpunkt des Exports, nicht als Beleg aus einem Lauf"
         )
         if self.unmatched:
             n = len(self.unmatched)
@@ -308,10 +358,21 @@ class ExportScope:
                 f"events, so {words.plural(n, 'its tags are', 'their tags are')} attached to "
                 f"nothing: {words.codes(self.unmatched)}"
             )
+            aus += (
+                f"; {german.count(n, 'Tabellenname entspricht', 'Tabellennamen entsprechen')} "
+                "keinem Datensatz in den Ereignissen, daher sind "
+                f"{words.plural(n, 'seine', 'ihre')} Tags keinem Datensatz zugeordnet: "
+                f"{words.codes(self.unmatched)}"
+            )
         if self.no_value:
             out += (
                 f"; {self.no_value} {words.plural(self.no_value, 'tag has', 'tags have')} "
                 "no value and cannot be matched to a term"
+            )
+            n = self.no_value
+            aus += (
+                f"; {german.count(n, 'Tag hat', 'Tags haben')} keinen Wert und "
+                f"{words.plural(n, 'kann', 'können')} keinem Begriff zugeordnet werden"
             )
         if self.repeated:
             out += (
@@ -319,12 +380,24 @@ class ExportScope:
                 "a table's tag on one of its columns (`INHERITED`), so "
                 f"{words.plural(self.repeated, 'it is', 'they are')} not counted again"
             )
+            n = self.repeated
+            aus += (
+                f"; {german.count(n, 'Zeile wiederholt', 'Zeilen wiederholen')} das Tag einer "
+                "Tabelle bei einer ihrer Spalten (`INHERITED`) und "
+                f"{words.plural(n, 'wird', 'werden')} daher nicht noch einmal gezählt"
+            )
         if self.gone:
             out += (
                 f"; {self.gone} {words.plural(self.gone, 'tag is', 'tags are')} on a table that "
                 "no longer exists (`OBJECT_DELETED`), so not used"
             )
-        return out
+            n = self.gone
+            aus += (
+                f"; {german.count(n, 'Tag gehört', 'Tags gehören')} zu einer Tabelle, die nicht "
+                f"mehr existiert (`OBJECT_DELETED`), und {words.plural(n, 'wird', 'werden')} "
+                "daher nicht verwendet"
+            )
+        return say(lang, out, aus)
 
 
 @dataclass(frozen=True)
@@ -387,19 +460,48 @@ class Scope(scope.Scope):
         "the absence of anything else from this record is not evidence of its absence "
         "from the organisation."
     )
+    #: The same sentence in German, which is also where Lineage is explained (#107).
+    OUT_OF_VIEW_DE = (
+        "Dieses Verzeichnis umfasst die Verarbeitung durch Pipelines, die Lineage "
+        "(Datenherkunft) senden, und alle Verarbeitungstätigkeiten, die ohne Lineage "
+        "deklariert sind. Systeme, die keine Lineage senden — CRM, Personalverwaltung, "
+        "Ticketsysteme, Marketing-Werkzeuge und alles auf Papier —, sind hier nicht "
+        "enthalten, es sei denn, sie sind deklariert. Eine deklarierte "
+        "Verarbeitungstätigkeit ist eine Angabe und kein Beleg, und wenn etwas anderes in "
+        "diesem Verzeichnis fehlt, ist das kein Beleg dafür, dass es in der Organisation "
+        "nicht vorhanden ist."
+    )
+
+    def out_of_view(self) -> str:
+        """The standing sentence, in the language of the statement."""
+        return say(self.lang, self.OUT_OF_VIEW, self.OUT_OF_VIEW_DE)
 
     def lines(self) -> tuple[tuple[str, str], ...]:
+        lang = self.lang
         out = [
-            ("in view", f"{self.jobs} jobs, {self.datasets} datasets, {self.events} events"),
+            (
+                say(lang, "in view", "betrachtet"),
+                say(
+                    lang,
+                    f"{self.jobs} jobs, {self.datasets} datasets, {self.events} events",
+                    f"{german.count(self.jobs, 'Job', 'Jobs')}, "
+                    f"{german.count(self.datasets, 'Datensatz', 'Datensätze')}, "
+                    f"{german.count(self.events, 'Ereignis', 'Ereignisse')}",
+                ),
+            ),
         ]
         if self.namespaces:
-            out.append(("namespaces", words.codes(self.namespaces)))
+            names = words.codes(self.namespaces)
+            out.append((say(lang, "namespaces", "Namensräume"), say(lang, names, names)))
         out.append(
             (
-                "provenance",
-                (
+                say(lang, "provenance", "Herkunft"),
+                say(
+                    lang,
                     f"{self.evidenced} evidenced, {self.from_mapping} from the mapping "
-                    f"file, {self.undeclared} undeclared"
+                    f"file, {self.undeclared} undeclared",
+                    f"{german.number(self.evidenced)} belegt, {german.number(self.from_mapping)} "
+                    f"aus der Zuordnungsdatei, {german.number(self.undeclared)} ohne Angabe",
                 ),
             )
         )
@@ -407,12 +509,16 @@ class Scope(scope.Scope):
             n = len(self.parents)
             out.append(
                 (
-                    "parents",
-                    (
+                    say(lang, "parents", "übergeordnet"),
+                    say(
+                        lang,
                         f"{n} {words.plural(n, 'job', 'jobs')} not listed as "
                         f"{words.plural(n, 'an activity', 'activities')} — "
                         f"{words.plural(n, 'a parent run', 'parent runs')} with no datasets "
-                        f"and no processing facet: {words.codes(self.parents)}"
+                        f"and no processing facet: {words.codes(self.parents)}",
+                        f"{_not_listed_de(n)} — "
+                        f"{words.plural(n, 'ein übergeordneter Lauf', 'übergeordnete Läufe')} "
+                        f"ohne Datensätze und ohne processing-Facet: {words.codes(self.parents)}",
                     ),
                 )
             )
@@ -420,14 +526,19 @@ class Scope(scope.Scope):
             n = len(self.no_datasets)
             out.append(
                 (
-                    "no datasets",
-                    (
+                    say(lang, "no datasets", "ohne Datensätze"),
+                    say(
+                        lang,
                         f"{n} {words.plural(n, 'job', 'jobs')} not listed as "
                         f"{words.plural(n, 'an activity', 'activities')} — "
                         f"{words.plural(n, 'it', 'they')} read and wrote no datasets in the "
                         f"window and {words.plural(n, 'carries', 'carry')} no processing "
                         "facet or mapping rule: "
-                        f"{words.codes(self.no_datasets)}"
+                        f"{words.codes(self.no_datasets)}",
+                        f"{_not_listed_de(n)} — {words.plural(n, 'er hat', 'sie haben')} im "
+                        "Zeitraum keine Datensätze gelesen oder geschrieben, und es gibt für "
+                        f"{words.plural(n, 'ihn', 'sie')} weder ein processing-Facet noch eine "
+                        f"Regel in der Zuordnungsdatei: {words.codes(self.no_datasets)}",
                     ),
                 )
             )
@@ -439,29 +550,44 @@ class Scope(scope.Scope):
                 by_reason.setdefault(left.reason, []).append(left.job)
             out.append(
                 (
-                    "left out",
-                    (
+                    say(lang, "left out", "ausgelassen"),
+                    say(
+                        lang,
                         f"{n} {words.plural(n, 'job', 'jobs')} not listed as "
                         f"{words.plural(n, 'an activity', 'activities')}, by a rule in the "
                         "mapping file saying "
                         + "; ".join(
                             f"{reason}: {words.codes(jobs)}" for reason, jobs in by_reason.items()
-                        )
+                        ),
+                        f"{_not_listed_de(n)}, nach einer Regel in der Zuordnungsdatei mit der "
+                        "Begründung "
+                        + "; ".join(
+                            f"„{reason}“: {words.codes(jobs)}" for reason, jobs in by_reason.items()
+                        ),
                     ),
                 )
             )
         if self.reported:
             named = {**dict(ART30_ITEMS), **ART30_REPORTED_AS}
+            benannt = {**ART30_ITEMS_DE, **ART30_REPORTED_AS_DE}
             out.append(
                 (
                     # Thirteen characters is what the label column holds, and
                     # `reported` says what the counts are: how many activities
                     # have a value, not how many could have one.
-                    "reported",
-                    ", ".join(
-                        f"({letter}) {named[letter]}: {count} of {self.activities} "
-                        f"{words.plural(self.activities, 'activity', 'activities')}"
-                        for letter, count in sorted(self.reported.items())
+                    say(lang, "reported", "erfasst"),
+                    say(
+                        lang,
+                        ", ".join(
+                            f"({letter}) {named[letter]}: {count} of {self.activities} "
+                            f"{words.plural(self.activities, 'activity', 'activities')}"
+                            for letter, count in sorted(self.reported.items())
+                        ),
+                        "; ".join(
+                            f"({letter}) {benannt[letter]}: {german.number(count)} von "
+                            f"{_activities_de(self.activities)}"
+                            for letter, count in sorted(self.reported.items())
+                        ),
                     ),
                 )
             )
@@ -469,13 +595,18 @@ class Scope(scope.Scope):
             n = len(self.unclassified)
             out.append(
                 (
-                    "unclassified",
-                    (
+                    say(lang, "unclassified", "nicht klassifiziert"),
+                    say(
+                        lang,
                         f"{n} of {self.datasets} "
                         f"{words.plural(self.datasets, 'dataset', 'datasets')} "
                         f"{words.plural(n, 'carries', 'carry')} "
                         f"no classification the record can use: "
-                        f"{words.codes(self.unclassified)}"
+                        f"{words.codes(self.unclassified)}",
+                        f"{german.number(n)} von "
+                        f"{german.count(self.datasets, 'Datensatz', 'Datensätzen')} "
+                        f"{words.plural(n, 'trägt', 'tragen')} keine Klassifizierung, die das "
+                        f"Verzeichnis verwenden kann: {words.codes(self.unclassified)}",
                     ),
                 )
             )
@@ -483,33 +614,51 @@ class Scope(scope.Scope):
             n = len(self.read_only)
             out.append(
                 (
-                    "read only",
-                    (
+                    say(lang, "read only", "nur gelesen"),
+                    say(
+                        lang,
                         f"{n} {words.plural(n, 'activity', 'activities')} read datasets "
-                        f"and wrote none: {words.codes(self.read_only)}"
+                        f"and wrote none: {words.codes(self.read_only)}",
+                        f"{_activities_de(n)} {words.plural(n, 'hat', 'haben')} Datensätze gelesen "
+                        f"und keine geschrieben: {words.codes(self.read_only)}",
                     ),
                 )
             )
         if self.tag_export is not None:
-            out.append(("tag export", self.tag_export.line()))
+            out.append((say(lang, "tag export", "Tag-Export"), self.tag_export.line(lang)))
         if self.declared:
             out.append(
                 (
-                    "declared",
-                    (
+                    say(lang, "declared", "deklariert"),
+                    say(
+                        lang,
                         f"{self.declared} {words.plural(self.declared, 'activity', 'activities')} "
-                        "declared with no lineage"
+                        "declared with no lineage",
+                        f"{_activities_de(self.declared)} ohne Lineage deklariert",
                     ),
                 )
             )
         # On every run, including one that earns the mark: the mark says the
         # record stands on evidence, and this says what the record has room for.
         # A reason to withhold would fire on every run until v0.3. See #12.
-        out.append(("Art. 30(1)", art30_coverage()))
+        out.append((say(lang, "Art. 30(1)", "Art. 30 Abs. 1"), art30_coverage(lang)))
         return tuple(out)
 
 
-def art30_coverage() -> str:
+def _activities_de(n: int) -> str:
+    """`1 Verarbeitungstätigkeit`, `7 Verarbeitungstätigkeiten`, the same in every case."""
+    return german.count(n, "Verarbeitungstätigkeit", "Verarbeitungstätigkeiten")
+
+
+def _not_listed_de(n: int) -> str:
+    """How the German rows about jobs that are not listed as activities begin."""
+    return (
+        f"{german.count(n, 'Job', 'Jobs')} nicht als "
+        f"{words.plural(n, 'Verarbeitungstätigkeit', 'Verarbeitungstätigkeiten')} aufgeführt"
+    )
+
+
+def art30_coverage(lang: str = EN) -> str:
     """Which Art. 30(1) items the record has fields for, as a fact about the record.
 
     Deliberately not a judgement of whether the record is sufficient, and not
@@ -532,13 +681,23 @@ def art30_coverage() -> str:
             f" — {_join(asserted)} can only be declared, because no lineage carries "
             "either and nothing here evidences them"
         )
-    return text
+    felder = [f"({k}) {was}" for k, was in ART30_ITEMS_DE.items() if k in ART30_COVERED]
+    fehlend = [f"({k}) {was}" for k, was in ART30_ITEMS_DE.items() if k not in ART30_COVERED]
+    satz = f"dieses Verzeichnis hat Felder für {_join(felder, 'und')}"
+    if fehlend:
+        satz += f" und keine für {_join(fehlend, 'und')}"
+    if asserted:
+        satz += (
+            f" — {_join(asserted, 'und')} können nur deklariert werden, weil Lineage keines von "
+            "beiden enthält und sie hier durch nichts belegt sind"
+        )
+    return say(lang, text, satz)
 
 
-def _join(items: list[str]) -> str:
+def _join(items: list[str], conjunction: str = "and") -> str:
     if len(items) <= 1:
         return "".join(items)
-    return f"{', '.join(items[:-1])} and {items[-1]}"
+    return f"{', '.join(items[:-1])} {conjunction} {items[-1]}"
 
 
 @dataclass
@@ -576,6 +735,9 @@ class Record:
     #: The field checks run on each activity (#51), or `None`. Printed apart from the
     #: verdict and never read by it: a check is not evidence.
     checks: Any = None
+    #: The language of the sentences qedro wrote in it: English, or German for the second
+    #: build `--lang de` makes to write the German file beside the record (#107).
+    lang: str = EN
 
     @property
     def complete(self) -> bool:
@@ -599,13 +761,19 @@ def build(
     declared: Sequence[Declared] = (),
     references: References | None = None,
     tags: TagExport | None = None,
+    lang: str = EN,
 ) -> Record:
     """Project events into an Art. 30 record, with any declared activities beside it.
 
     *references* says what each field answers; the GDPR's ship as the default.
     *tags* is a catalog's tag export, which classifies a dataset where no event
-    did, as an assertion (#71).
+    did, as an assertion (#71). *lang* is the language of the sentences in the record. It
+    changes none of the conditions they depend on, so the record says the same in both and
+    earns the mark in both or in neither (#107).
     """
+    references = references if references is not None else references_module.load()
+    if lang == DE:
+        references = references_module.in_german(references)
     events = in_order(events)
     grouped: dict[str, list[Event]] = {}
     for event in events:
@@ -654,6 +822,7 @@ def build(
     )
     scope = replace(
         scope,
+        lang=lang,
         # Counted and timed with the parents above, and named apart from them.
         parents=parents,
         no_datasets=no_datasets,
@@ -681,7 +850,8 @@ def build(
         generated_from=report.origin if report else "",
         declared=tuple(declared),
         stores=stores,
-        references=references if references is not None else references_module.load(),
+        references=references,
+        lang=lang,
     )
 
 
@@ -1199,9 +1369,10 @@ def _completeness(
     Withholding is the signal; do not make this unconditional.
     """
     completeness = Completeness()
+    lang = scope.lang
 
     if report is not None:
-        for reason in report.reasons():
+        for reason in report.reasons(lang):
             completeness = completeness.degraded(reason)
 
     # Art. 30(1)(a). A record that does not name its controller is not an
@@ -1209,8 +1380,13 @@ def _completeness(
     # missing nicety — and it is invisible in the output unless said.
     if not controller:
         completeness = completeness.degraded(
-            "no controller is declared, and Art. 30(1)(a) requires one — "
-            "set `controller:` in `qedro.yaml`"
+            say(
+                lang,
+                "no controller is declared, and Art. 30(1)(a) requires one — "
+                "set `controller:` in `qedro.yaml`",
+                "es ist kein Verantwortlicher benannt, und Art. 30 Abs. 1 lit. a DSGVO verlangt "
+                "einen — zu setzen mit `controller:` in `qedro.yaml`",
+            )
         )
 
     # Before the early return below, so a record made only of declared
@@ -1218,9 +1394,16 @@ def _completeness(
     # lineage was found.
     if declared:
         completeness = completeness.degraded(
-            f"{declared} {words.plural(declared, 'activity is', 'activities are')} declared "
-            f"with no lineage, so {words.plural(declared, 'it is', 'they are')} asserted — "
-            f"nothing in the events shows that {words.plural(declared, 'it', 'they')} happened"
+            say(
+                lang,
+                f"{declared} {words.plural(declared, 'activity is', 'activities are')} declared "
+                f"with no lineage, so {words.plural(declared, 'it is', 'they are')} asserted — "
+                "nothing in the events shows that "
+                f"{words.plural(declared, 'it', 'they')} happened",
+                f"{_activities_de(declared)} {words.plural(declared, 'ist', 'sind')} ohne Lineage "
+                f"deklariert, also nur angegeben — nichts in den Ereignissen zeigt, dass sie "
+                f"{words.plural(declared, 'stattgefunden hat', 'stattgefunden haben')}",
+            )
         )
 
     # A rule said the job processes no personal data, and a dataset it touched is
@@ -1231,25 +1414,49 @@ def _completeness(
     if contradicted:
         n = len(contradicted)
         completeness = completeness.degraded(
-            f"{n} {words.plural(n, 'job', 'jobs')} left out of the record as processing no "
-            f"personal data {words.plural(n, 'reads or writes', 'read or write')} data "
-            "classified as personal: " + " — ".join(left.contradiction() for left in contradicted)
+            say(
+                lang,
+                f"{n} {words.plural(n, 'job', 'jobs')} left out of the record as processing no "
+                f"personal data {words.plural(n, 'reads or writes', 'read or write')} data "
+                "classified as personal: "
+                + " — ".join(left.contradiction() for left in contradicted),
+                f"{german.count(n, 'Job, der', 'Jobs, die')} aus dem Verzeichnis ausgelassen "
+                f"{words.plural(n, 'ist, weil er', 'sind, weil sie')} laut Regel keine "
+                f"personenbezogenen Daten {words.plural(n, 'verarbeitet', 'verarbeiten')}, "
+                f"{words.plural(n, 'liest oder schreibt', 'lesen oder schreiben')} Daten, die als "
+                "personenbezogen klassifiziert sind: "
+                + " — ".join(left.contradiction(DE) for left in contradicted),
+            )
         )
 
     if scope.no_datasets:
         n = len(scope.no_datasets)
         completeness = completeness.degraded(
-            f"{n} {words.plural(n, 'job reads', 'jobs read')} and "
-            f"{words.plural(n, 'writes', 'write')} no datasets, and nothing says whether "
-            f"{words.plural(n, 'it processes', 'they process')} personal data: "
-            f"{words.codes(scope.no_datasets)} — a rule in the mapping file can give a "
-            "purpose and legal basis, or leave a job out with `out_of_scope`"
+            say(
+                lang,
+                f"{n} {words.plural(n, 'job reads', 'jobs read')} and "
+                f"{words.plural(n, 'writes', 'write')} no datasets, and nothing says whether "
+                f"{words.plural(n, 'it processes', 'they process')} personal data: "
+                f"{words.codes(scope.no_datasets)} — a rule in the mapping file can give a "
+                "purpose and legal basis, or leave a job out with `out_of_scope`",
+                f"{german.count(n, 'Job liest und schreibt', 'Jobs lesen und schreiben')} keine "
+                "Datensätze, und nichts sagt aus, ob "
+                f"{words.plural(n, 'er', 'sie')} personenbezogene Daten "
+                f"{words.plural(n, 'verarbeitet', 'verarbeiten')}: "
+                f"{words.codes(scope.no_datasets)} — eine Regel in der Zuordnungsdatei kann Zweck "
+                "und Rechtsgrundlage angeben oder einen Job mit `out_of_scope` auslassen",
+            )
         )
 
     if not activities:
         return completeness.degraded(
-            "no processing activities were found — nothing was recorded, "
-            "which is not the same as nothing having happened"
+            say(
+                lang,
+                "no processing activities were found — nothing was recorded, "
+                "which is not the same as nothing having happened",
+                "es wurden keine Verarbeitungstätigkeiten gefunden — nichts wurde aufgezeichnet, "
+                "was nicht heißt, dass nichts stattgefunden hat",
+            )
         )
 
     total = len(activities)
@@ -1258,10 +1465,18 @@ def _completeness(
     if mapped:
         n = len(mapped)
         completeness = completeness.degraded(
-            f"{n} of {total} {words.plural(total, 'activity', 'activities')} "
-            f"{words.plural(n, 'relies', 'rely')} on the mapping file rather than on an emitted "
-            f"facet, so {words.plural(n, 'that entry is', 'those entries are')} asserted rather "
-            "than proven"
+            say(
+                lang,
+                f"{n} of {total} {words.plural(total, 'activity', 'activities')} "
+                f"{words.plural(n, 'relies', 'rely')} on the mapping file rather than on an "
+                f"emitted facet, so {words.plural(n, 'that entry is', 'those entries are')} "
+                "asserted rather than proven",
+                f"{german.number(n)} von {_activities_de(total)} "
+                f"{words.plural(n, 'stützt', 'stützen')} sich auf die Zuordnungsdatei und nicht "
+                f"auf ein gesendetes Facet, daher {words.plural(n, 'ist', 'sind')} "
+                f"{words.plural(n, 'dieser Eintrag', 'diese Einträge')} angegeben und nicht "
+                "nachgewiesen",
+            )
         )
 
     from_export = sorted(
@@ -1276,18 +1491,31 @@ def _completeness(
     if from_export and scope.tag_export is not None:
         n = len(from_export)
         completeness = completeness.degraded(
-            f"{n} {words.plural(n, 'dataset is', 'datasets are')} classified from the tag "
-            f"export {words.code(scope.tag_export.origin)} rather than by an emitted facet, so "
-            f"{words.plural(n, 'that classification is', 'those classifications are')} "
-            f"asserted rather than proven: {words.codes(from_export)}"
+            say(
+                lang,
+                f"{n} {words.plural(n, 'dataset is', 'datasets are')} classified from the tag "
+                f"export {words.code(scope.tag_export.origin)} rather than by an emitted facet, "
+                f"so {words.plural(n, 'that classification is', 'those classifications are')} "
+                f"asserted rather than proven: {words.codes(from_export)}",
+                f"{german.count(n, 'Datensatz ist', 'Datensätze sind')} nach dem Tag-Export "
+                f"{words.code(scope.tag_export.origin)} klassifiziert und nicht durch ein "
+                f"gesendetes Facet, daher {words.plural(n, 'ist', 'sind')} "
+                f"{words.plural(n, 'diese Klassifizierung', 'diese Klassifizierungen')} "
+                f"angegeben und nicht nachgewiesen: {words.codes(from_export)}",
+            )
         )
 
     silent_fields = [a for a in activities if not a.purpose or not a.legal_basis]
     if silent_fields:
         n = len(silent_fields)
         completeness = completeness.degraded(
-            f"{n} of {total} {words.plural(total, 'activity', 'activities')} "
-            f"{words.plural(n, 'has', 'have')} no purpose or no legal basis from any source"
+            say(
+                lang,
+                f"{n} of {total} {words.plural(total, 'activity', 'activities')} "
+                f"{words.plural(n, 'has', 'have')} no purpose or no legal basis from any source",
+                f"bei {german.number(n)} von {_activities_de(total)} fehlt der Zweck oder die "
+                "Rechtsgrundlage in allen Quellen",
+            )
         )
 
     misclassified = [a for a in activities if any(c.unrecognised for c in a.classification)]
@@ -1297,16 +1525,26 @@ def _completeness(
             {c.value for a in misclassified for c in a.classification if c.unrecognised}
         )
         completeness = completeness.degraded(
-            f"{n} {words.plural(n, 'activity carries', 'activities carry')} a classification "
-            f"the vocabulary does not define: {', '.join(values)}"
+            say(
+                lang,
+                f"{n} {words.plural(n, 'activity carries', 'activities carry')} a classification "
+                f"the vocabulary does not define: {', '.join(values)}",
+                f"{_activities_de(n)} {words.plural(n, 'enthält', 'enthalten')} eine Klassifizierung, die "
+                f"das Vokabular nicht definiert: {', '.join(values)}",
+            )
         )
 
     unrecognised = [a for a in activities if a.purpose.unrecognised or a.legal_basis.unrecognised]
     if unrecognised:
         n = len(unrecognised)
         completeness = completeness.degraded(
-            f"{n} {words.plural(n, 'activity carries', 'activities carry')} "
-            "a value the vocabulary does not define"
+            say(
+                lang,
+                f"{n} {words.plural(n, 'activity carries', 'activities carry')} "
+                "a value the vocabulary does not define",
+                f"{_activities_de(n)} {words.plural(n, 'enthält', 'enthalten')} einen Wert, den das "
+                "Vokabular nicht definiert",
+            )
         )
 
     if scope.domains_silent:

@@ -1,0 +1,158 @@
+(c) Kategorien betroffener Personen und personenbezogener Daten: 1 von 1 Verarbeitungstätigkeit
+(c) Kategorien betroffener Personen und personenbezogener Daten: 1 von 1 Verarbeitungstätigkeit; (e) Speicherort erfasst, nicht aber, ob Daten in ein Drittland gelangt sind: 1 von 1 Verarbeitungstätigkeit
+(c) Kategorien betroffener Personen und personenbezogener Daten: 1 von 5 Verarbeitungstätigkeiten; (f) Fristen für die Löschung: 1 von 5 Verarbeitungstätigkeiten
+(c) Kategorien betroffener Personen und personenbezogener Daten: 2 von 10 Verarbeitungstätigkeiten; (f) Fristen für die Löschung: 2 von 10 Verarbeitungstätigkeiten
+(c) Kategorien betroffener Personen und personenbezogener Daten: 2 von 2 Verarbeitungstätigkeiten; (e) Speicherort erfasst, nicht aber, ob Daten in ein Drittland gelangt sind: 2 von 2 Verarbeitungstätigkeiten
+0 Jobs, 0 Datensätze, 0 Ereignisse
+0 belegt, 0 aus der Zuordnungsdatei, 0 ohne Angabe
+0 belegt, 1 aus der Zuordnungsdatei, 4 ohne Angabe
+0 belegt, 2 aus der Zuordnungsdatei, 8 ohne Angabe
+1 Datei nicht gelesen, weil weder ihr Name noch ihr Anfang auf Ereignisse hinweist: `notes-0.txt`
+1 Datensatz ist nach dem Tag-Export `tags.json` klassifiziert und nicht durch ein gesendetes Facet, daher ist diese Klassifizierung angegeben und nicht nachgewiesen: `wh/domain1_out`
+1 Eintrag ist mit einem bereits gelesenen identisch und wurde nur einmal gezählt
+1 Eintrag stimmt in Job, Lauf, Ereignistyp und Zeit mit einem anderen Eintrag überein, unterscheidet sich aber im Inhalt, die Quelle enthält also zwei Fassungen eines Ereignisses, und beide wurden behalten
+1 Eintrag war kein verwendbares OpenLineage-Ereignis
+1 Ereignis ohne Zeitzone wurde nicht in den Zeitraum aufgenommen, weil qedro UTC angenommen hat, und mit einer anderen Zeitzone könnte es darin liegen
+1 Ereignis ohne Zeitzone wurde, als UTC gelesen, nicht aufgenommen, und mit einer anderen Zeitzone könnte es im Zeitraum liegen
+1 Ereignis, dessen Zeit fehlt oder nicht lesbar ist, wurde behalten
+1 Ereignis, dessen Zeit fehlt oder nicht lesbar ist, wurde nicht in den Zeitraum aufgenommen
+1 Ereigniszeit hatte keine Zeitzone und wurde als UTC gelesen
+1 Job liest und schreibt keine Datensätze, und nichts sagt aus, ob er personenbezogene Daten verarbeitet: `acme.fraud/idle1` — eine Regel in der Zuordnungsdatei kann Zweck und Rechtsgrundlage angeben oder einen Job mit `out_of_scope` auslassen
+1 Job nicht als Verarbeitungstätigkeit aufgeführt — ein übergeordneter Lauf ohne Datensätze und ohne processing-Facet: `acme.fraud/parent1`
+1 Job nicht als Verarbeitungstätigkeit aufgeführt — er hat im Zeitraum keine Datensätze gelesen oder geschrieben, und es gibt für ihn weder ein processing-Facet noch eine Regel in der Zuordnungsdatei: `acme.fraud/idle1`
+1 Job nicht als Verarbeitungstätigkeit aufgeführt, nach einer Regel in der Zuordnungsdatei mit der Begründung „fund prices, no personal data“: `acme.fraud/left1`
+1 Job, 1 Datensatz, 1 Ereignis
+1 Job, 2 Datensätze, 1 Ereignis
+1 Job, der aus dem Verzeichnis ausgelassen ist, weil er laut Regel keine personenbezogenen Daten verarbeitet, liest oder schreibt Daten, die als personenbezogen klassifiziert sind: `acme.fraud/left1` verwendet `wh/left1_out` (data_category financial)
+1 Verarbeitungstätigkeit enthält eine Klassifizierung, die das Vokabular nicht definiert: no-such-category
+1 Verarbeitungstätigkeit enthält einen Wert, den das Vokabular nicht definiert
+1 Verarbeitungstätigkeit hat Datensätze gelesen und keine geschrieben: `acme.fraud/bare1`
+1 Verarbeitungstätigkeit ist ohne Lineage deklariert, also nur angegeben — nichts in den Ereignissen zeigt, dass sie stattgefunden hat
+1 Verarbeitungstätigkeit ohne Lineage deklariert
+1 belegt, 0 aus der Zuordnungsdatei, 0 ohne Angabe
+1 von 5 Verarbeitungstätigkeiten stützt sich auf die Zuordnungsdatei und nicht auf ein gesendetes Facet, daher ist dieser Eintrag angegeben und nicht nachgewiesen
+1.284 Dateien nicht gelesen, weil weder ihre Namen noch ihre Anfänge auf Ereignisse hinweisen: `notes-0.txt`, `notes-1.txt`, `notes-2.txt` und 1.281 weitere
+1.284 Einträge sind mit einem bereits gelesenen identisch und wurden nur einmal gezählt
+1.284 Einträge stimmen in Job, Lauf, Ereignistyp und Zeit mit einem anderen Eintrag überein, unterscheiden sich aber im Inhalt, die Quelle enthält also zwei Fassungen eines Ereignisses, und beide wurden behalten
+1.284 Einträge waren keine verwendbaren OpenLineage-Ereignisse
+1.284 Ereignisse ohne Zeitzone wurden nicht in den Zeitraum aufgenommen, weil qedro UTC angenommen hat, und mit einer anderen Zeitzone könnten sie darin liegen
+1.284 Ereignisse ohne Zeitzone wurden, als UTC gelesen, nicht aufgenommen, und mit einer anderen Zeitzone könnten sie im Zeitraum liegen
+1.284 Ereignisse, deren Zeit fehlt oder nicht lesbar ist, wurden behalten
+1.284 Ereignisse, deren Zeit fehlt oder nicht lesbar ist, wurden nicht in den Zeitraum aufgenommen
+1.284 Ereigniszeiten hatten keine Zeitzone und wurden als UTC gelesen
+16 Jobs, 11 Datensätze, 16 Ereignisse
+2 Datensätze sind nach dem Tag-Export `tags.json` klassifiziert und nicht durch ein gesendetes Facet, daher sind diese Klassifizierungen angegeben und nicht nachgewiesen: `wh/domain1_out`, `wh/domain2_out`
+2 Jobs lesen und schreiben keine Datensätze, und nichts sagt aus, ob sie personenbezogene Daten verarbeiten: `acme.fraud/idle1`, `acme.fraud/idle2` — eine Regel in der Zuordnungsdatei kann Zweck und Rechtsgrundlage angeben oder einen Job mit `out_of_scope` auslassen
+2 Jobs nicht als Verarbeitungstätigkeiten aufgeführt — sie haben im Zeitraum keine Datensätze gelesen oder geschrieben, und es gibt für sie weder ein processing-Facet noch eine Regel in der Zuordnungsdatei: `acme.fraud/idle1`, `acme.fraud/idle2`
+2 Jobs nicht als Verarbeitungstätigkeiten aufgeführt — übergeordnete Läufe ohne Datensätze und ohne processing-Facet: `acme.fraud/parent1`, `acme.fraud/parent2`
+2 Jobs nicht als Verarbeitungstätigkeiten aufgeführt, nach einer Regel in der Zuordnungsdatei mit der Begründung „fund prices, no personal data“: `acme.fraud/left1`, `acme.fraud/left2`
+2 Jobs, 2 Datensätze, 2 Ereignisse
+2 Jobs, die aus dem Verzeichnis ausgelassen sind, weil sie laut Regel keine personenbezogenen Daten verarbeiten, lesen oder schreiben Daten, die als personenbezogen klassifiziert sind: `acme.fraud/left1` verwendet `wh/left1_out` (data_category financial) — `acme.fraud/left2` verwendet `wh/left2_out` (data_category financial)
+2 Verarbeitungstätigkeiten enthalten eine Klassifizierung, die das Vokabular nicht definiert: no-such-category
+2 Verarbeitungstätigkeiten enthalten einen Wert, den das Vokabular nicht definiert
+2 Verarbeitungstätigkeiten haben Datensätze gelesen und keine geschrieben: `acme.fraud/bare1`, `acme.fraud/bare2`
+2 Verarbeitungstätigkeiten ohne Lineage deklariert
+2 Verarbeitungstätigkeiten sind ohne Lineage deklariert, also nur angegeben — nichts in den Ereignissen zeigt, dass sie stattgefunden haben
+2 belegt, 0 aus der Zuordnungsdatei, 0 ohne Angabe
+2 von 10 Verarbeitungstätigkeiten stützen sich auf die Zuordnungsdatei und nicht auf ein gesendetes Facet, daher sind diese Einträge angegeben und nicht nachgewiesen
+2026-03-01T00:00:00+00:00 bis 2026-03-01T00:00:00+00:00
+2026-03-01T00:00:00+00:00 bis 2026-03-10T10:00:00+00:00
+2026-03-01T00:00:00+00:00 bis 2026-03-31T00:00:00+00:00
+2026-03-01T00:00:00+00:00 bis zum spätesten verfügbaren Ereignis
+2026-03-10T10:00:00+00:00 bis 2026-03-10T10:00:00+00:00
+4 von 6 Datensätzen tragen keine Klassifizierung, die das Verzeichnis verwenden kann: `wh/mapped1_out`, `wh/parent1_out`, `wh/raw`, `wh/ruled1_out`
+7 von 11 Datensätzen tragen keine Klassifizierung, die das Verzeichnis verwenden kann: `wh/mapped1_out`, `wh/mapped2_out`, `wh/parent1_out`, `wh/parent2_out`, `wh/raw`, `wh/ruled1_out`, `wh/ruled2_out`
+8 Jobs, 6 Datensätze, 8 Ereignisse
+Art. 30 Abs. 1
+Art. 30 Abs. 1 lit. a DSGVO
+Art. 30 Abs. 1 lit. b DSGVO
+Art. 30 Abs. 1 lit. c DSGVO
+Art. 30 Abs. 1 lit. d DSGVO
+Art. 30 Abs. 1 lit. e DSGVO
+Art. 30 Abs. 1 lit. f DSGVO
+Art. 30 Abs. 1 lit. g DSGVO
+Art. 5 Abs. 2 DSGVO
+Art. 6 Abs. 1 DSGVO
+Der Verantwortliche ist für die Einhaltung des Absatzes 1 verantwortlich und muss dessen Einhaltung nachweisen können („Rechenschaftspflicht“).
+Die Verarbeitung ist nur rechtmäßig, wenn mindestens eine der nachstehenden Bedingungen erfüllt ist:
+Dieses Verzeichnis umfasst die Verarbeitung durch Pipelines, die Lineage (Datenherkunft) senden, und alle Verarbeitungstätigkeiten, die ohne Lineage deklariert sind. Systeme, die keine Lineage senden — CRM, Personalverwaltung, Ticketsysteme, Marketing-Werkzeuge und alles auf Papier —, sind hier nicht enthalten, es sei denn, sie sind deklariert. Eine deklarierte Verarbeitungstätigkeit ist eine Angabe und kein Beleg, und wenn etwas anderes in diesem Verzeichnis fehlt, ist das kein Beleg dafür, dass es in der Organisation nicht vorhanden ist.
+Domänen
+Duplikate
+Ereigniszeiten
+Herkunft
+Namensräume
+Quelle
+Rand des Zeitraums
+Tag-Export
+Verordnung (EU) 2016/679 (Datenschutz-Grundverordnung)
+Verzeichnis von Verarbeitungstätigkeiten — ACME GmbH, 2026-03-01
+Verzeichnis von Verarbeitungstätigkeiten — ACME GmbH, 2026-03-01 bis 2026-03-10
+Verzeichnis von Verarbeitungstätigkeiten — ACME GmbH, 2026-03-01 bis 2026-03-31
+Verzeichnis von Verarbeitungstätigkeiten — ACME GmbH, 2026-03-10
+Verzeichnis von Verarbeitungstätigkeiten — ACME GmbH, ab 2026-03-01
+Verzeichnis von Verarbeitungstätigkeiten — ACME GmbH, bis 2026-03-31
+Verzeichnis von Verarbeitungstätigkeiten — kein Verantwortlicher benannt
+Zeitraum
+Zeitzone
+`./lineage`
+`acme.domain1`, `acme.domain2`, `acme.fraud`, `acme.ruled1`, `acme.ruled2`
+`acme.domain1`, `acme.fraud`, `acme.ruled1`
+`acme.fraud`
+`s3://bucket/lineage`
+`tags.json`: 2 Tags zu 2 Tabellen, gelesen als Stand des Katalogs zum Zeitpunkt des Exports, nicht als Beleg aus einem Lauf; 1 Tabellenname entspricht keinem Datensatz in den Ereignissen, daher sind seine Tags keinem Datensatz zugeordnet: `elsewhere0`; 1 Tag hat keinen Wert und kann keinem Begriff zugeordnet werden; 1 Zeile wiederholt das Tag einer Tabelle bei einer ihrer Spalten (`INHERITED`) und wird daher nicht noch einmal gezählt; 1 Tag gehört zu einer Tabelle, die nicht mehr existiert (`OBJECT_DELETED`), und wird daher nicht verwendet
+`tags.json`: 4 Tags zu 4 Tabellen, gelesen als Stand des Katalogs zum Zeitpunkt des Exports, nicht als Beleg aus einem Lauf; 2 Tabellennamen entsprechen keinem Datensatz in den Ereignissen, daher sind ihre Tags keinem Datensatz zugeordnet: `elsewhere0`, `elsewhere1`; 2 Tags haben keinen Wert und können keinem Begriff zugeordnet werden; 2 Zeilen wiederholen das Tag einer Tabelle bei einer ihrer Spalten (`INHERITED`) und werden daher nicht noch einmal gezählt; 2 Tags gehören zu einer Tabelle, die nicht mehr existiert (`OBJECT_DELETED`), und werden daher nicht verwendet
+alle in der Quelle verfügbaren Ereignisse
+als Teil des Geltungsbereichs deklariert, aber ohne Lineage im Zeitraum: hr — die betrachtete Domäne fraud wurde aus dem Namensraum des Jobs vermutet, und eine falsche Vermutung sieht genauso aus wie fehlende Lineage; `domain:` in einer Regel der Zuordnungsdatei ersetzt die Vermutung
+als Teil des Geltungsbereichs deklariert, aber ohne Lineage im Zeitraum: silent1 — die betrachteten Domänen domain1, fraud wurden aus dem Namensraum des Jobs vermutet, und eine falsche Vermutung sieht genauso aus wie fehlende Lineage; `domain:` in einer Regel der Zuordnungsdatei ersetzt die Vermutung
+als Teil des Geltungsbereichs deklariert, aber ohne Lineage im Zeitraum: silent1, silent2 — die betrachteten Domänen domain1, domain2, fraud wurden aus dem Namensraum des Jobs vermutet, und eine falsche Vermutung sieht genauso aus wie fehlende Lineage; `domain:` in einer Regel der Zuordnungsdatei ersetzt die Vermutung
+ausgelassen
+bei 4 von 5 Verarbeitungstätigkeiten fehlt der Zweck oder die Rechtsgrundlage in allen Quellen
+bei 8 von 10 Verarbeitungstätigkeiten fehlt der Zweck oder die Rechtsgrundlage in allen Quellen
+betrachtet
+das Lesen endete nach 10.000 Ereignissen, und die Quelle enthält weitere, daher ist der Zeitraum nicht vollständig abgedeckt
+das Topic enthält Ereignisse erst ab 2026-03-05T00:00:00+00:00, also nach Beginn des Zeitraums, weil die übrigen nach Ablauf seiner Aufbewahrungsfrist gelöscht wurden, daher ist der Zeitraum nicht vollständig abgedeckt
+deklariert
+den Namen und die Kontaktdaten des Verantwortlichen und gegebenenfalls des gemeinsam mit ihm Verantwortlichen, des Vertreters des Verantwortlichen sowie eines etwaigen Datenschutzbeauftragten;
+der Zweck stammt aus der Zuordnungsdatei, nicht aus einem gesendeten Facet
+die Ereigniszeit von 1 Ereignis fehlt oder ist nicht lesbar, daher wurde es nicht in den Zeitraum aufgenommen
+die Ereigniszeit von 1 Ereignis fehlt oder ist nicht lesbar, und es wurde behalten, daher ist nicht feststellbar, wann es stattfand
+die Ereigniszeit von 1.284 Ereignissen fehlt oder ist nicht lesbar, daher wurden sie nicht in den Zeitraum aufgenommen
+die Ereigniszeit von 1.284 Ereignissen fehlt oder ist nicht lesbar, und sie wurden behalten, daher ist nicht feststellbar, wann sie stattfanden
+die Kategorien von Empfängern, gegenüber denen die personenbezogenen Daten offengelegt worden sind oder noch offengelegt werden, einschließlich Empfänger in Drittländern oder internationalen Organisationen;
+die Quelle nennt für 1 Ereigniszeit keine Zeitzone, daher hat qedro für sie UTC angenommen
+die Quelle nennt für 1.284 Ereigniszeiten keine Zeitzone, daher hat qedro für sie UTC angenommen
+die Rechtsgrundlage stammt aus der Zuordnungsdatei, nicht aus einem gesendeten Facet
+die Zwecke der Verarbeitung;
+dieses Verzeichnis hat Felder für (a) den Verantwortlichen, (b) die Zwecke, (c) Kategorien betroffener Personen und personenbezogener Daten, (d) Kategorien von Empfängern, (e) Übermittlungen an Drittländer, (f) Fristen für die Löschung und (g) technische und organisatorische Maßnahmen — (d) und (g) können nur deklariert werden, weil Lineage keines von beiden enthält und sie hier durch nichts belegt sind
+domain1, domain2, fraud aus dem Namensraum des Jobs vermutet; mapped1, mapped2 aus einer Regel in der Zuordnungsdatei
+domain1, fraud aus dem Namensraum des Jobs vermutet; mapped1 aus einer Regel in der Zuordnungsdatei
+eine Beschreibung der Kategorien betroffener Personen und der Kategorien personenbezogener Daten;
+erfasst
+es ist kein Verantwortlicher benannt, und Art. 30 Abs. 1 lit. a DSGVO verlangt einen — zu setzen mit `controller:` in `qedro.yaml`
+es wurden keine Verarbeitungstätigkeiten gefunden — nichts wurde aufgezeichnet, was nicht heißt, dass nichts stattgefunden hat
+fraud aus dem Namensraum des Jobs vermutet
+gegebenenfalls Übermittlungen von personenbezogenen Daten an ein Drittland oder an eine internationale Organisation, einschließlich der Angabe des betreffenden Drittlands oder der betreffenden internationalen Organisation, sowie bei den in Artikel 49 Absatz 1 Unterabsatz 2 genannten Datenübermittlungen die Dokumentierung geeigneter Garantien;
+hr (im Geltungsbereich, keine Lineage)
+jede Verarbeitungstätigkeit beruht auf gesendeten Belegen
+kein Zweck deklariert
+keine Rechtsgrundlage deklariert
+nicht bekannt
+nicht gelesen
+nicht klassifiziert
+nicht lesbar: `part-0.ndjson` (existiert nicht)
+nicht lesbar: `part-0.ndjson` (existiert nicht), `part-1.ndjson` (existiert nicht), `part-2.ndjson` (existiert nicht) und 1 weiterer Eintrag
+nur gelesen
+ohne Datensätze
+ohne Lineage
+part-0.ndjson (existiert nicht)
+part-1.ndjson (existiert nicht)
+part-2.ndjson (existiert nicht)
+part-3.ndjson (existiert nicht)
+silent1 (im Geltungsbereich, keine Lineage)
+silent1, silent2 (im Geltungsbereich, keine Lineage)
+vom frühesten verfügbaren Ereignis bis 2026-03-31T00:00:00+00:00
+wenn möglich, die vorgesehenen Fristen für die Löschung der verschiedenen Datenkategorien;
+wenn möglich, eine allgemeine Beschreibung der technischen und organisatorischen Maßnahmen gemäß Artikel 32 Absatz 1.
+übergeordnet
+„no-such-basis“ ist keine Rechtsgrundlage, die das Vokabular definiert
+„no-such-purpose“ ist kein Zweck, den das Vokabular definiert

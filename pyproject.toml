@@ -126,8 +126,10 @@ src = ["src", "tests", "tools"]
 # Run by CI and the pre-commit hook. Fixtures are real captures and stay as
 # their emitters wrote them; the binary and generated outputs are not prose.
 skip = "./.venv,./.git,./.jj,./build,./dist,./mutants,./tests/fixtures,*.json,*.ndjson,*.jsonl,*.pdf,*.xlsx,*.png,*.svg,*.gif,*.cast,*.mp4"
-# Correct as written: an accepted spelling, used consistently in test names.
-ignore-words-list = "unparseable"
+# Correct as written: an accepted spelling, used consistently in test names, and the
+# German words of the sentences beside the English ones (#107) that resemble an English
+# word misspelt.
+ignore-words-list = "unparseable,alle,als,beginn,ende,ist,oder,sie,unter,vor"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

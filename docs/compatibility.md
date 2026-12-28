@@ -205,4 +205,4 @@ this row exists to prevent.
 | | State |
 |---|---|
 | Any write path into a system Qedro reads | **no** — read-only is a property of what the code can reach, not a policy. See [SECURITY.md](../SECURITY.md) |
-| Files it is told to write | **yes**, and only those: the file named by `--out`, and the sign-off file `qedro sign` writes beside the record it is given (#40), which is only ever added to. Neither is a system Qedro reads lineage from |
+| Files it is told to write | **yes**, and only those: the file named by `--out`, the file of German texts `qedro ropa --lang de` writes beside it (#107), and the sign-off file `qedro sign` writes beside the record it is given (#40), which is only ever added to. None of them is a system Qedro reads lineage from |

@@ -32,11 +32,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Self
 
-from . import words
+from . import german, words
 from .errors import ConfigError
 from .events import Event, parse_event
+from .german import EN, say
 
 #: Read both. `.ndjson` and `.jsonl` name the same format, and which one an
 #: emitter picks is a coin flip.
@@ -66,6 +67,35 @@ TIMEOUT = 30.0
 #: address apart from a directory — `//` is required, so a directory named
 #: `s3:` is still a directory.
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*://")
+
+
+class Unreadable(str):
+    """A file, an object or an address the read got nothing from, and why in parentheses.
+
+    A plain string wherever it is printed, frozen or compared. It keeps its German beside
+    it (#107), because the reason is known here and a finished phrase cannot be translated.
+    """
+
+    german: str
+    _parts: tuple[str, str, str | None]
+
+    def __new__(cls, name: str, why: str, warum: str | None = None) -> Self:
+        """*why* names what went wrong and *warum* says it in German; an error's type or
+        an HTTP status is the same in both."""
+        entry = super().__new__(cls, f"{name} ({why})")
+        entry.german = f"{name} ({why if warum is None else warum})"
+        entry._parts = (name, why, warum)
+        return entry
+
+    def __getnewargs__(self) -> tuple[str, str, str | None]:
+        """What a copy is made from. `str` would hand over the finished text alone, and
+        copying a report, or `dataclasses.asdict` of one, would fail on it."""
+        return self._parts
+
+
+def unreadable_in(entry: str, lang: str) -> str:
+    """An entry of :attr:`ReadReport.unreadable` in *lang*."""
+    return say(lang, entry, getattr(entry, "german", None))
 
 
 @dataclass
@@ -153,56 +183,124 @@ class ReadReport:
             and not self.times_without_zone_left_out
         )
 
-    def reasons(self) -> list[str]:
+    def reasons(self, lang: str = EN) -> list[str]:
         """Phrasings fit for a CLI summary line, empty when the read was clean."""
         out = []
         if self.skipped_records:
-            out.append(f"{self.skipped_records} records were not usable OpenLineage events")
+            n = self.skipped_records
+            out.append(
+                say(
+                    lang,
+                    f"{n} records were not usable OpenLineage events",
+                    f"{german.count(n, 'Eintrag war kein', 'Einträge waren keine')} "
+                    f"{words.plural(n, 'verwendbares', 'verwendbaren')} "
+                    f"{words.plural(n, 'OpenLineage-Ereignis', 'OpenLineage-Ereignisse')}",
+                )
+            )
         if self.unreadable:
             shown = ", ".join(_unreadable(u) for u in self.unreadable[:3])
             more = f" and {len(self.unreadable) - 3} more" if len(self.unreadable) > 3 else ""
-            out.append(f"could not read {shown}{more}")
+            gezeigt = ", ".join(
+                _unreadable(unreadable_in(u, german.DE)) for u in self.unreadable[:3]
+            )
+            weitere = (
+                " und "
+                + german.count(len(self.unreadable) - 3, "weiterer Eintrag", "weitere Einträge")
+                if len(self.unreadable) > 3
+                else ""
+            )
+            out.append(
+                say(lang, f"could not read {shown}{more}", f"nicht lesbar: {gezeigt}{weitere}")
+            )
         if self.truncated:
             out.append(
-                f"stopped after {MAX_EVENTS} events and the backend holds more, "
-                "so the window is not fully covered"
+                say(
+                    lang,
+                    f"stopped after {MAX_EVENTS} events and the backend holds more, "
+                    "so the window is not fully covered",
+                    f"das Lesen endete nach {german.number(MAX_EVENTS)} Ereignissen, und die Quelle "
+                    "enthält weitere, daher ist der Zeitraum nicht vollständig abgedeckt",
+                )
             )
         if self.retained_from is not None:
+            at = self.retained_from.isoformat()
             out.append(
-                f"the topic holds events only from {self.retained_from.isoformat()}, after the "
-                "window's start, because its retention deleted the rest, so the window is not "
-                "fully covered"
+                say(
+                    lang,
+                    f"the topic holds events only from {at}, after the "
+                    "window's start, because its retention deleted the rest, so the window is not "
+                    "fully covered",
+                    f"das Topic enthält Ereignisse erst ab {at}, also nach Beginn des Zeitraums, "
+                    "weil die übrigen nach Ablauf seiner Aufbewahrungsfrist gelöscht wurden, daher "
+                    "ist der Zeitraum nicht vollständig abgedeckt",
+                )
             )
         if self.conflicting:
+            n = self.conflicting
             out.append(
-                f"{self.conflicting} records share a job, a run, an event type and a time "
-                "with another record but differ in content, so the source holds two "
-                "versions of one event and both were kept"
+                say(
+                    lang,
+                    f"{n} records share a job, a run, an event type and a time "
+                    "with another record but differ in content, so the source holds two "
+                    "versions of one event and both were kept",
+                    f"{german.count(n, 'Eintrag stimmt', 'Einträge stimmen')} in Job, Lauf, "
+                    "Ereignistyp und Zeit mit einem anderen Eintrag überein, "
+                    f"{words.plural(n, 'unterscheidet', 'unterscheiden')} sich aber im Inhalt, die "
+                    "Quelle enthält also zwei Fassungen eines Ereignisses, und beide wurden "
+                    "behalten",
+                )
             )
         if self.times_without_zone:
             n = self.times_without_zone
             out.append(
-                f"the source gave no time zone for {words.count(n, 'event time')}, "
-                f"so qedro assumed UTC for {words.plural(n, 'it', 'them')}"
+                say(
+                    lang,
+                    f"the source gave no time zone for {words.count(n, 'event time')}, "
+                    f"so qedro assumed UTC for {words.plural(n, 'it', 'them')}",
+                    "die Quelle nennt für "
+                    f"{german.count(n, 'Ereigniszeit', 'Ereigniszeiten')} keine Zeitzone, daher "
+                    "hat qedro für sie UTC angenommen",
+                )
             )
         if self.times_unreadable:
             n = self.times_unreadable
             were = words.plural(n, "it was", "they were")
+            wurden = words.plural(n, "wurde es", "wurden sie")
             out.append(
-                f"the event time of {words.count(n, 'event')} is missing or cannot be read, "
-                + (
-                    f"so {were} left out of the window"
-                    if self.untimed_left_out
-                    else f"and {were} kept, so when {words.plural(n, 'it', 'they')} "
-                    "happened is unknown"
+                say(
+                    lang,
+                    f"the event time of {words.count(n, 'event')} is missing or cannot be read, "
+                    + (
+                        f"so {were} left out of the window"
+                        if self.untimed_left_out
+                        else f"and {were} kept, so when {words.plural(n, 'it', 'they')} "
+                        "happened is unknown"
+                    ),
+                    f"die Ereigniszeit von {german.count(n, 'Ereignis', 'Ereignissen')} fehlt oder "
+                    "ist nicht lesbar, "
+                    + (
+                        f"daher {wurden} nicht in den Zeitraum aufgenommen"
+                        if self.untimed_left_out
+                        else f"und {words.plural(n, 'es wurde', 'sie wurden')} behalten, daher ist nicht "
+                        "feststellbar, wann "
+                        f"{words.plural(n, 'es stattfand', 'sie stattfanden')}"
+                    ),
                 )
             )
         if self.times_without_zone_left_out:
             n = self.times_without_zone_left_out
             out.append(
-                f"{words.count(n, 'event')} without a time zone {words.plural(n, 'was', 'were')} "
-                "left out of the window because qedro assumed UTC, and another time zone could "
-                f"put {words.plural(n, 'it', 'them')} inside"
+                say(
+                    lang,
+                    f"{words.count(n, 'event')} without a time zone "
+                    f"{words.plural(n, 'was', 'were')} "
+                    "left out of the window because qedro assumed UTC, and another time zone could "
+                    f"put {words.plural(n, 'it', 'them')} inside",
+                    f"{german.count(n, 'Ereignis', 'Ereignisse')} ohne Zeitzone "
+                    f"{words.plural(n, 'wurde', 'wurden')} nicht in den Zeitraum aufgenommen, weil "
+                    "qedro UTC angenommen hat, und mit einer anderen Zeitzone "
+                    f"{words.plural(n, 'könnte es', 'könnten sie')} darin liegen",
+                )
             )
         return out
 
@@ -294,7 +392,7 @@ def read_facts(
     )
 
 
-def passed_over_text(paths: tuple[str, ...]) -> str:
+def passed_over_text(paths: tuple[str, ...], lang: str = EN) -> str:
     """Files a directory read passed over, as one phrase, or "" when none were.
 
     One copy for the `qedro events` summary and every projection's scope
@@ -310,7 +408,14 @@ def passed_over_text(paths: tuple[str, ...]) -> str:
         "its name nor its start says it holds",
         "their names nor their starts say they hold",
     )
-    return f"{words.count(n, 'file')} not read, because neither {neither} events: {shown}{more}"
+    weder = words.plural(n, "ihr Name noch ihr Anfang", "ihre Namen noch ihre Anfänge")
+    weitere = f" und {german.number(n - 3)} weitere" if n > 3 else ""
+    return say(
+        lang,
+        f"{words.count(n, 'file')} not read, because neither {neither} events: {shown}{more}",
+        f"{german.count(n, 'Datei', 'Dateien')} nicht gelesen, weil weder {weder} auf Ereignisse "
+        f"{words.plural(n, 'hinweist', 'hinweisen')}: {shown}{weitere}",
+    )
 
 
 def _unreadable(entry: str) -> str:
@@ -531,7 +636,7 @@ def _take(name: str, suffix: str, text: str, report: ReadReport, events: list[Ev
     try:
         records = list(_records(text, suffix))
     except json.JSONDecodeError as exc:
-        report.unreadable += (f"{name} ({type(exc).__name__})",)
+        report.unreadable += (Unreadable(name, type(exc).__name__),)
         return
     for record in records:
         event = parse_event(record) if record is not None else None
@@ -559,7 +664,10 @@ def read_dir(path: str | Path, *, recursive: bool = True) -> tuple[list[Event], 
     events: list[Event] = []
 
     if not root.exists():
-        return events, ReadReport(origin=str(root), unreadable=(f"{root} (does not exist)",))
+        return events, ReadReport(
+            origin=str(root),
+            unreadable=(Unreadable(str(root), "does not exist", "existiert nicht"),),
+        )
 
     if root.is_file():
         # Pointing at the file is what anyone does first, and `rglob` on a file
@@ -570,9 +678,12 @@ def read_dir(path: str | Path, *, recursive: bool = True) -> tuple[list[Event], 
             return events, ReadReport(
                 origin=str(root),
                 unreadable=(
-                    (
-                        f"{root} (not one of {', '.join(SUFFIXES)}, "
-                        "nor a file with no extension that starts with JSON)"
+                    Unreadable(
+                        str(root),
+                        f"not one of {', '.join(SUFFIXES)}, "
+                        "nor a file with no extension that starts with JSON",
+                        f"keine der Endungen {', '.join(SUFFIXES)} und auch keine Datei ohne "
+                        "Endung, die mit JSON beginnt",
                     ),
                 ),
             )
@@ -595,7 +706,7 @@ def read_dir(path: str | Path, *, recursive: bool = True) -> tuple[list[Event], 
             text = f.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError) as exc:
             report.files += 1
-            report.unreadable += (f"{f.name} ({type(exc).__name__})",)
+            report.unreadable += (Unreadable(f.name, type(exc).__name__),)
             continue
         _take(f.name, f.suffix, text, report, events)
 
@@ -725,18 +836,24 @@ def read_api(
         try:
             payload = _get(url, timeout=timeout)
         except urllib.error.HTTPError as exc:
-            report.unreadable += (f"{base} (HTTP {exc.code})",)
+            report.unreadable += (Unreadable(base, f"HTTP {exc.code}"),)
             return None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            report.unreadable += (f"{base} ({type(exc).__name__})",)
+            report.unreadable += (Unreadable(base, type(exc).__name__),)
             return None
         except (json.JSONDecodeError, UnicodeDecodeError):
-            report.unreadable += (f"{base} (response was not JSON)",)
+            report.unreadable += (
+                Unreadable(base, "response was not JSON", "die Antwort war kein JSON"),
+            )
             return None
 
         page = _page(payload)
         if page is None:
-            report.unreadable += (f"{base} (no events in the response body)",)
+            report.unreadable += (
+                Unreadable(
+                    base, "no events in the response body", "keine Ereignisse in der Antwort"
+                ),
+            )
         return page
 
     while True:
@@ -871,7 +988,7 @@ def read_bucket(address: str, *, filesystem: Any = None) -> tuple[list[Event], R
         # missing bucket, a role that cannot list, no credentials at all. All of
         # them are a read that did not happen, which the report carries and the
         # mark is withheld for, exactly as for an unreachable Marquez.
-        reason = type(exc).__name__
+        reason = grund = type(exc).__name__
         if isinstance(exc, PermissionError) and address.lower().startswith("s3://"):
             # Measured on #30: a role with s3:ListBucket and s3:GetObject is
             # refused when no region is set, because s3fs first asks the bucket
@@ -881,14 +998,22 @@ def read_bucket(address: str, *, filesystem: Any = None) -> tuple[list[Event], R
                 " — the role needs s3:ListBucket on the bucket, and s3:GetBucketLocation "
                 "unless AWS_REGION is set"
             )
-        report.unreadable += (f"{address} ({reason})",)
+            grund += (
+                " — die Rolle braucht s3:ListBucket für den Bucket und s3:GetBucketLocation, "
+                "sofern AWS_REGION nicht gesetzt ist"
+            )
+        report.unreadable += (Unreadable(address, reason, grund),)
         return events, report
 
     if not keys:
         # Unlike an empty directory, an empty prefix does not exist in an object
         # store, so this is almost always a mistyped address. Reporting it as a
         # clean read of nothing would blame the lineage for a typo.
-        report.unreadable += (f"{address} (no objects under this prefix)",)
+        report.unreadable += (
+            Unreadable(
+                address, "no objects under this prefix", "keine Objekte unter diesem Präfix"
+            ),
+        )
         return events, report
 
     chosen, passed_over = [], []
@@ -915,13 +1040,13 @@ def read_bucket(address: str, *, filesystem: Any = None) -> tuple[list[Event], R
             # An exception in place of the bytes: one object that failed, of
             # whatever type the backend raises, and the others still read.
             report.files += 1
-            report.unreadable += (f"{relative.name} ({type(body).__name__})",)
+            report.unreadable += (Unreadable(relative.name, type(body).__name__),)
             continue
         try:
             text = body.decode("utf-8")
         except UnicodeDecodeError as exc:
             report.files += 1
-            report.unreadable += (f"{relative.name} ({type(exc).__name__})",)
+            report.unreadable += (Unreadable(relative.name, type(exc).__name__),)
             continue
         _take(relative.name, relative.suffix, text, report, events)
 
@@ -1186,7 +1311,11 @@ def read_kafka(
         metadata = consumer.list_topics(topic, timeout=timeout)
         found = metadata.topics.get(topic)
         if found is None or found.error is not None or not found.partitions:
-            report.unreadable += (f"{topic} (no such topic on {servers})",)
+            report.unreadable += (
+                Unreadable(
+                    topic, f"no such topic on {servers}", f"kein solches Topic auf {servers}"
+                ),
+            )
             return events, report
         assignments, ends = _kafka_starts(consumer, topic, sorted(found.partitions), since, timeout)
         report.partitions = len(found.partitions)
@@ -1199,7 +1328,13 @@ def read_kafka(
         while remaining:
             message = consumer.poll(timeout)
             if message is None:
-                report.unreadable += (f"{topic} (no message within {timeout:g}s before the end)",)
+                report.unreadable += (
+                    Unreadable(
+                        topic,
+                        f"no message within {timeout:g}s before the end",
+                        f"keine Nachricht innerhalb von {timeout:g} s vor dem Ende",
+                    ),
+                )
                 break
             if message.error() is not None:
                 continue
@@ -1220,7 +1355,8 @@ def read_kafka(
                 break
         report.retained_from = oldest
     except Exception as exc:  # noqa: BLE001 — a broker that cannot be reached is counted, not raised
-        report.unreadable += (f"{servers} ({_kafka_error(exc)})",)
+        why, warum = _kafka_error(exc)
+        report.unreadable += (Unreadable(servers, why, warum),)
     finally:
         consumer.close()
     report.events = len(events)
@@ -1268,8 +1404,9 @@ class _TopicPartition:
     offset: int = -1001
 
 
-def _kafka_error(exc: Exception) -> str:
-    """The client's own description of a failure, as the summary line shows it.
+def _kafka_error(exc: Exception) -> tuple[str, str | None]:
+    """The client's own description of a failure, as the summary line shows it, and the
+    German around it, which quotes the client's English rather than translating it.
 
     confluent-kafka raises a `KafkaException` whose first argument is a `KafkaError`
     with a sentence of its own, such as *Failed to get metadata: Local: Broker
@@ -1277,8 +1414,9 @@ def _kafka_error(exc: Exception) -> str:
     """
     detail = exc.args[0] if exc.args else None
     if hasattr(detail, "str"):
-        return str(detail.str())
-    return type(exc).__name__
+        message = str(detail.str())
+        return message, f"Meldung des Kafka-Clients: „{message}“"
+    return type(exc).__name__, None
 
 
 def _kafka_time(message: Any) -> datetime | None:
