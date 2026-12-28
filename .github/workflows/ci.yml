@@ -71,11 +71,12 @@ jobs:
             -jar "$RUNNER_TEMP/verapdf-greenfield-${VERAPDF}/verapdf-izpack-installer-${VERAPDF}.jar" \
             -options-system
           echo "$RUNNER_TEMP/verapdf" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/verapdf/verapdf" --version  # several first starts at once can fail
 
       - name: Test
         env:
           QEDRO_VERAPDF_REQUIRED: "1"
-        run: pytest -q
+        run: pytest -q -n auto
 
       # The committed demo estate is generated. Editing an event by hand looks
       # like it worked until the next regeneration silently reverts it, and the

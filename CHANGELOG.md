@@ -83,6 +83,10 @@ before `1.0`.
   property tests check that generated events give the same Art. 30 record in any order.
   The suite needs Hypothesis, so run `pip install -e ".[dev]"` again. qedro itself
   installs nothing new.
+- For contributors: the `dev` extra now installs pytest-xdist (#119), and `pytest -q -n 4`
+  runs the whole suite on four processes, with the same results as `pytest -q` in less
+  time, as CI now does. To use it, run `pip install -e ".[dev]"` again. qedro itself
+  installs nothing new.
 
 ## 0.58.2 — 2026-12-24
 

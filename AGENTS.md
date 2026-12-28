@@ -19,7 +19,7 @@ CLI that reads evidence and writes files, and nothing else.
   ```bash
   pip install -e ".[dev]"
   pip install --no-deps "cordata-pipeline-runtime @ git+https://github.com/cordata-tech/pipeline-runtime@main"
-  pytest -q
+  pytest -q        # or, faster for the whole suite: pytest -q -n 4
   ruff check . && ruff format --check . && codespell
   # or once: pre-commit install, to run ruff and codespell before each commit
   python tools/facet_schema.py --check
