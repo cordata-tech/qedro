@@ -77,13 +77,20 @@ class Unreadable(str):
     """
 
     german: str
+    _parts: tuple[str, str, str | None]
 
     def __new__(cls, name: str, why: str, warum: str | None = None) -> Self:
         """*why* names what went wrong and *warum* says it in German; an error's type or
         an HTTP status is the same in both."""
         entry = super().__new__(cls, f"{name} ({why})")
         entry.german = f"{name} ({why if warum is None else warum})"
+        entry._parts = (name, why, warum)
         return entry
+
+    def __getnewargs__(self) -> tuple[str, str, str | None]:
+        """What a copy is made from. `str` would hand over the finished text alone, and
+        copying a report, or `dataclasses.asdict` of one, would fail on it."""
+        return self._parts
 
 
 def unreadable_in(entry: str, lang: str) -> str:
@@ -1348,7 +1355,8 @@ def read_kafka(
                 break
         report.retained_from = oldest
     except Exception as exc:  # noqa: BLE001 — a broker that cannot be reached is counted, not raised
-        report.unreadable += (Unreadable(servers, _kafka_error(exc)),)
+        why, warum = _kafka_error(exc)
+        report.unreadable += (Unreadable(servers, why, warum),)
     finally:
         consumer.close()
     report.events = len(events)
@@ -1396,8 +1404,9 @@ class _TopicPartition:
     offset: int = -1001
 
 
-def _kafka_error(exc: Exception) -> str:
-    """The client's own description of a failure, as the summary line shows it.
+def _kafka_error(exc: Exception) -> tuple[str, str | None]:
+    """The client's own description of a failure, as the summary line shows it, and the
+    German around it, which quotes the client's English rather than translating it.
 
     confluent-kafka raises a `KafkaException` whose first argument is a `KafkaError`
     with a sentence of its own, such as *Failed to get metadata: Local: Broker
@@ -1405,8 +1414,9 @@ def _kafka_error(exc: Exception) -> str:
     """
     detail = exc.args[0] if exc.args else None
     if hasattr(detail, "str"):
-        return str(detail.str())
-    return type(exc).__name__
+        message = str(detail.str())
+        return message, f"Meldung des Kafka-Clients: „{message}“"
+    return type(exc).__name__, None
 
 
 def _kafka_time(message: Any) -> datetime | None:

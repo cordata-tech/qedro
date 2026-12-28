@@ -10,9 +10,12 @@ in `tests/fixtures/` and over records built to hold the sentences no capture giv
 from __future__ import annotations
 
 import ast
+import copy
+import dataclasses
 import hashlib
 import inspect
 import json
+import pickle
 import re
 import sys
 from collections import Counter
@@ -24,7 +27,7 @@ from qedro import references, render, ropa, scope, signoff, sources, translation
 from qedro.__main__ import main
 from qedro.errors import UsageError
 from qedro.german import DE, EN, German, number, say
-from qedro.sources import Unreadable, read, read_bucket, read_dir
+from qedro.sources import ReadReport, Unreadable, read, read_bucket, read_dir
 
 from .german_records import SCENARIOS, build, busy, event
 from .lineage_api import Backend
@@ -430,8 +433,49 @@ def test_every_reason_a_read_failed_for_has_its_german(tmp_path, serve):
     ]
 
 
+def test_the_kafka_client_s_own_message_is_quoted_and_not_passed_off_as_german(tmp_path):
+    message = "Failed to get metadata: Local: Broker transport failure"
+
+    class KafkaError:
+        def str(self):
+            return message
+
+    class Lost(Broker):
+        """A connection that fails after the first event, so there is a record to write."""
+
+        def poll(self, timeout):
+            if len(self.queue) == 1:
+                raise RuntimeError(KafkaError())
+            return super().poll(timeout)
+
+    stamp = 1_772_964_000_000
+    body = json.dumps(raw()).encode()
+    broker = Lost({0: [(stamp, body), (stamp, body)]})
+    events, report = sources.read_kafka("kafka://kafka:9092/openlineage.events", consumer=broker)
+    assert len(events) == 1
+    english, german = in_both(events, report=report)
+    check(english, german)
+    texts, _ = translation.texts(german)
+    assert strings(english)["scope", "read", "unreadable", "0"] == f"kafka:9092 ({message})"
+    assert texts["/scope/read/unreadable/0"] == (
+        f"kafka:9092 (Meldung des Kafka-Clients: „{message}“)"
+    )
+    assert f"nicht lesbar: `kafka:9092` (Meldung des Kafka-Clients: „{message}“)" in texts.values()
+
+
+def test_a_kafka_failure_named_by_its_type_reads_the_same_in_german():
+    class Down(Broker):
+        def list_topics(self, topic, timeout):
+            raise TimeoutError("timed out")
+
+    _, report = sources.read_kafka("kafka://kafka:9092/openlineage.events", consumer=Down({}))
+    assert unreadable([report]) == {"kafka:9092 (TimeoutError)": "kafka:9092 (TimeoutError)"}
+
+
 def test_a_phrase_about_what_could_not_be_read_never_lacks_its_german():
-    # An error's type or an HTTP status is one word and reads the same; a phrase does not.
+    # An error's type or an HTTP status is one word and reads the same. Anything else, a
+    # phrase or a message handed on from another program, needs its German beside it.
+    same = {"type(exc).__name__", "type(body).__name__", "f'HTTP {exc.code}'"}
     calls = [
         node
         for node in ast.walk(ast.parse(inspect.getsource(sources)))
@@ -439,17 +483,33 @@ def test_a_phrase_about_what_could_not_be_read_never_lacks_its_german():
     ]
     assert len(calls) > 10
     for call in calls:
-        literal = "".join(
-            c.value for c in ast.walk(call.args[1]) if isinstance(c, ast.Constant) and c.value
-        )
-        if " " in literal.replace("HTTP ", ""):
-            assert len(call.args) == 3, ast.unparse(call)
+        assert len(call.args) == 3 or ast.unparse(call.args[1]) in same, ast.unparse(call)
 
 
 def test_an_unreadable_entry_is_the_same_string_as_before():
     entry = Unreadable("events.ndjson", "does not exist", "existiert nicht")
     assert entry == "events.ndjson (does not exist)"
     assert json.dumps([entry]) == '["events.ndjson (does not exist)"]'
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        Unreadable("events.ndjson", "does not exist", "existiert nicht"),
+        Unreadable("events (1).ndjson", "JSONDecodeError"),
+    ],
+    ids=["with German", "the same in both"],
+)
+def test_a_copied_read_report_keeps_its_unreadable_entries_and_their_german(entry):
+    report = ReadReport(origin="./lineage", files=1, unreadable=(entry,))
+    assert copy.deepcopy(report) == report
+    for copied in (
+        copy.deepcopy(report).unreadable,
+        dataclasses.asdict(report)["unreadable"],
+        pickle.loads(pickle.dumps(report)).unreadable,
+    ):
+        [same] = copied
+        assert (type(same), str(same), same.german) == (Unreadable, str(entry), entry.german)
 
 
 # -- the command --------------------------------------------------------------------------------

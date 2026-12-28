@@ -13,8 +13,9 @@ activities, a record of how far an erasure reached, the provenance of a publishe
 figure, and the history of every data check, each as Markdown, JSON, a workbook and a
 PDF, tagged so that a screen reader reads its headings, lists and tables as such. The
 Art. 30 record also comes as JSON-LD in the terms of the W3C Data Privacy Vocabulary
-(version 2.3), for another privacy tool to read, and with `--lang de` its JSON gets a
-second file with the German for most of qedro's wording.
+(version 2.3), for another privacy tool to read. With `--lang de` its JSON gets a second
+file with the German for the title, the verdict and its reasons, the gaps, the scope
+statement and the GDPR's passages; qedro's other texts are still in English only.
 
 To see those records without installing anything, open
 [cordata.tech/qedro/demo/](https://cordata.tech/qedro/demo/): the console, the read-only

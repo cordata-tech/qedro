@@ -430,6 +430,11 @@ kinds of storage and engine. Names, purposes and everything from `qedro.yaml`, t
 vocabulary or a `references:` or `checks:` document of your own stay as they were written
 and are in neither list, and so are codes meant for programs, such as `"provenance": "mapping"`.
 
+The text at `/earned` is in every German file, whether or not the record earned the mark,
+as it is in every `record.json`. It says that every activity stands on emitted evidence, so
+show it only when `complete` in `record.json` is true. When it is false, the texts under
+`/reasons` say why.
+
 `sha256` is the hash of the `record.json` file the texts belong to. Where it differs from
 the file beside it, the record was written again without `--lang de`, and the German may
 describe an earlier one. The record is what gets signed, compared and kept: an approval
