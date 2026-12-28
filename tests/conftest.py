@@ -25,7 +25,8 @@ from .lineage_api import handler
 #
 # without a file path, because some test files load modules from `tools/`, whose constants
 # count too. `pytest` in place of `python -m pytest` can change a few examples: without
-# `-n`, its launcher script counts as one more module.
+# `-n`, its launcher script counts as one more module. Between Linux and macOS, the last
+# digits of a very large integer can still differ.
 settings.load_profile("ci")
 
 
